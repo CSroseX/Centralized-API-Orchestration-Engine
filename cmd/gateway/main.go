@@ -21,6 +21,9 @@ import (
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
+		os.Exit(healthcheck())
+	}
 	if err := run(); err != nil {
 		slog.Error("gateway stopped", "error", err)
 		os.Exit(1)
@@ -78,4 +81,18 @@ func startMockBackend(addr string) error {
 		slog.Error("mock backend stopped", "address", addr, "error", err)
 	}()
 	return nil
+}
+
+// healthcheck lets Docker check the gateway; the image has no shell or curl.
+func healthcheck() int {
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	client := http.Client{Timeout: 2 * time.Second}
+	res, err := client.Get("http://127.0.0.1:" + port + "/health")
+	if err != nil || res.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
 }

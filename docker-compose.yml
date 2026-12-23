@@ -1,0 +1,59 @@
+# The full setup: METRICS_PASSWORD=<anything> docker compose up --build
+#   Demo     http://localhost:8080/demo
+#   Grafana  http://localhost:3000/d/api-gateway
+#   Traces   http://localhost:16686
+# Everything is published on this machine only.
+name: api-gateway
+
+services:
+  gateway:
+    build: .
+    ports: ["127.0.0.1:${GATEWAY_PORT:-8080}:8080"]
+    environment:
+      DEMO_MODE: "true"
+      REDIS_URL: redis://redis:6379
+      USER_SERVICE_URL: http://backend:9001
+      ORDER_SERVICE_URL: http://backend:9001
+      METRICS_PASSWORD: ${METRICS_PASSWORD:?set METRICS_PASSWORD to any value}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-100}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  backend:
+    build:
+      context: .
+      target: mock-backend
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    volumes: ["./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    secrets: [metrics_password]
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+    environment:
+      # Read-only for everyone on this machine; there is no login.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+  jaeger:
+    image: jaegertracing/jaeger:2.3.0
+    ports: ["127.0.0.1:${JAEGER_PORT:-16686}:16686"]
+
+secrets:
+  metrics_password:
+    environment: METRICS_PASSWORD
