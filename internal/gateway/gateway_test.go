@@ -64,6 +64,7 @@ func newTestGateway(t *testing.T, backend http.HandlerFunc, options ...func(*con
 			"USER_SERVICE_URL":  upstream.URL,
 			"ORDER_SERVICE_URL": upstream.URL,
 			"ADMIN_TOKEN":       "test-admin-token",
+			"DEMO_MODE":         "true",
 		}[name]
 	})
 	if err != nil {
@@ -72,6 +73,7 @@ func newTestGateway(t *testing.T, backend http.HandlerFunc, options ...func(*con
 	rdb := redis.NewClient(cfg.Redis)
 	t.Cleanup(func() { rdb.Close() })
 
+	cfg.DemoMode = false // on only while loading, for the demo tenants
 	for _, option := range options {
 		option(&cfg)
 	}

@@ -58,7 +58,7 @@ func TestTenantMiddleware(t *testing.T) {
 				w.Write([]byte("OK"))
 			})
 
-			handler := tenant.Middleware(nextHandler)
+			handler := tenant.Demo().Middleware(nextHandler)
 			req := httptest.NewRequest("GET", "/users", nil)
 			if tt.apiKey != "" {
 				req.Header.Set("X-API-Key", tt.apiKey)
@@ -77,5 +77,26 @@ func TestTenantMiddleware(t *testing.T) {
 				t.Errorf("expected tenant %q, got %q", tt.expectedTenant, resolvedTenant)
 			}
 		})
+	}
+}
+
+func TestParse(t *testing.T) {
+	key := strings.Repeat("ab", 32)
+	for data, wantErr := range map[string]string{
+		`[{"id":"a","key_sha256":"` + key + `","rate_limit_per_minute":7}]`: "",
+		`[]`:                             "no tenants",
+		`{}`:                             "JSON list",
+		`[{"id":"a","key_sha256":"xx"}]`: "key_sha256",
+		`[{"key_sha256":"` + key + `"}]`: "unique id",
+		`[{"id":"a","key_sha256":"` + key + `"},{"id":"b","key_sha256":"` + key + `"}]`: "same key",
+	} {
+		store, err := tenant.Parse([]byte(data))
+		if wantErr == "" {
+			if err != nil || !store.Exists("a") || store.Exists("b") {
+				t.Errorf("%s: %v", data, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), wantErr) {
+			t.Errorf("%s: got error %v, want %q", data, err, wantErr)
+		}
 	}
 }

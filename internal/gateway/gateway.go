@@ -21,7 +21,6 @@ import (
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/proxy"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/ratelimit"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/reqinfo"
-	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tenant"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/web"
 )
 
@@ -47,7 +46,7 @@ func New(cfg config.Config, rdb *redis.Client) *Gateway {
 	// before the limiter so that its stats count every accepted caller.
 	secured := func(target *url.URL) http.Handler {
 		backend := http.MaxBytesHandler(proxy.New(target, cfg.UpstreamTimeout), cfg.MaxBodyBytes)
-		return tenant.Middleware(
+		return cfg.Tenants.Middleware(
 			faults.Middleware(
 				rl.Middleware(backend)))
 	}
@@ -87,7 +86,7 @@ func New(cfg config.Config, rdb *redis.Client) *Gateway {
 	handle("/admin/chaos", only("POST", startChaos))
 	handle("/admin/chaos/recover", only("POST", admin(faults.RecoverHandler)))
 	handle("/admin/chaos/status", only("GET", chaosStatus))
-	handle("/admin/analytics", only("GET", admin(usage.Handler(tenant.Exists))))
+	handle("/admin/analytics", only("GET", admin(usage.Handler(cfg.Tenants.Exists))))
 	handle("/admin/metrics", only("GET", admin(m.JSONHandler)))
 	handle("/metrics", metricsHandler(m.Handler(), cfg.MetricsUsername, cfg.MetricsPassword))
 

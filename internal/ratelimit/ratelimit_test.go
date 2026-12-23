@@ -132,3 +132,20 @@ func TestConcurrentRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestTenantLimitOverridesDefault(t *testing.T) {
+	l := New(nil, nil, Limit{PerMinute: 100, Burst: 50})
+	for _, tt := range []struct {
+		tenant tenant.Tenant
+		want   Limit
+	}{
+		{tenant.Tenant{}, Limit{100, 50}},
+		{tenant.Tenant{RatePerMinute: 10}, Limit{10, 10}},
+		{tenant.Tenant{RatePerMinute: 10, RateBurst: 3}, Limit{10, 3}},
+		{tenant.Tenant{RateBurst: 3}, Limit{100, 3}},
+	} {
+		if got := l.limitFor(&tt.tenant); got != tt.want {
+			t.Errorf("%+v: got %+v, want %+v", tt.tenant, got, tt.want)
+		}
+	}
+}

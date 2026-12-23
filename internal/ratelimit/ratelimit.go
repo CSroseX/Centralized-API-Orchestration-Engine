@@ -67,6 +67,19 @@ func New(rdb *redis.Client, m *metrics.Metrics, limit Limit) *Limiter {
 	return &Limiter{redis: rdb, metrics: m, limit: limit}
 }
 
+// limitFor uses the tenant's own limit if it has one. A tenant with only a
+// rate gets a bucket of the same size.
+func (l *Limiter) limitFor(t *tenant.Tenant) Limit {
+	limit := l.limit
+	if t.RatePerMinute > 0 {
+		limit = Limit{PerMinute: t.RatePerMinute, Burst: t.RatePerMinute}
+	}
+	if t.RateBurst > 0 {
+		limit.Burst = t.RateBurst
+	}
+	return limit
+}
+
 type result struct {
 	allowed    bool
 	remaining  int64
@@ -103,7 +116,7 @@ func (l *Limiter) Middleware(next http.Handler) http.Handler {
 			httpx.Error(w, http.StatusUnauthorized, "missing_api_key", "No tenant for this request.")
 			return
 		}
-		limit := l.limit
+		limit := l.limitFor(t)
 		info := reqinfo.From(r.Context())
 		info.Begin()
 		res, err := l.take(r.Context(), t.ID, limit)

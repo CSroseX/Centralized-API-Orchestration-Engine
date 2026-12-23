@@ -15,6 +15,7 @@ import (
 
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/config"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/gateway"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/mockbackend"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tracing"
 )
 
@@ -34,8 +35,13 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	go startMockService(":9001", "/users", `{"service": "users", "status": "ok"}`)
-	go startMockService(":9002", "/orders", `{"service": "orders", "status": "ok"}`)
+	if cfg.DemoMode {
+		for _, addr := range []string{config.DemoUserAddr, config.DemoOrderAddr} {
+			if err := startMockBackend(addr); err != nil {
+				return err
+			}
+		}
+	}
 
 	flushTraces, err := tracing.Init(ctx, os.Getenv)
 	if err != nil {
@@ -62,13 +68,14 @@ func run() error {
 	return gateway.Serve(ctx, listener, gw)
 }
 
-func startMockService(addr, path, body string) {
-	mux := http.NewServeMux()
-	mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(body))
-	})
-	if err := http.ListenAndServe(addr, mux); err != nil {
-		slog.Error("mock service stopped", "address", addr, "error", err)
+func startMockBackend(addr string) error {
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("mock backend: %w", err)
 	}
+	go func() {
+		err := http.Serve(listener, mockbackend.Handler())
+		slog.Error("mock backend stopped", "address", addr, "error", err)
+	}()
+	return nil
 }
