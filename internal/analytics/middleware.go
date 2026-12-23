@@ -4,30 +4,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/httpx"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tenant"
 )
-
-// Custom ResponseWriter to capture status code
-type responseWriter struct {
-	http.ResponseWriter
-	status int
-	wrote  bool
-}
-
-func (rw *responseWriter) WriteHeader(code int) {
-	if !rw.wrote {
-		rw.status = code
-		rw.wrote = true
-		rw.ResponseWriter.WriteHeader(code)
-	}
-}
-
-func (rw *responseWriter) Write(b []byte) (int, error) {
-	if !rw.wrote {
-		rw.WriteHeader(http.StatusOK)
-	}
-	return rw.ResponseWriter.Write(b)
-}
 
 // Middleware wraps a handler and records request metrics for each tenant
 // It captures:
@@ -42,7 +21,7 @@ func Middleware(a *Analytics, next http.Handler) http.Handler {
 		start := time.Now()
 
 		// Wrap response writer to capture status code
-		ww := &responseWriter{w, http.StatusOK, false}
+		ww := httpx.NewRecorder(w)
 
 		// Call next handler
 		next.ServeHTTP(ww, r)
@@ -51,7 +30,7 @@ func Middleware(a *Analytics, next http.Handler) http.Handler {
 		t, ok := tenant.FromContext(r.Context())
 		if ok {
 			duration := time.Since(start)
-			a.RecordRequest(t.ID, r.URL.Path, duration, ww.status)
+			a.RecordRequest(t.ID, r.URL.Path, duration, ww.Status())
 		}
 	})
 }

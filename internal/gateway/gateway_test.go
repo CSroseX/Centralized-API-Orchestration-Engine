@@ -1,8 +1,10 @@
 package gateway
 
 import (
+	"bufio"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -240,5 +242,68 @@ func TestRedisDownReturnsFast503(t *testing.T) {
 	}
 	if res, _ := g.get("/admin/analytics?tenant=tenantA", adminAuth); res.StatusCode != 503 {
 		t.Errorf("/admin/analytics: got %d, want 503", res.StatusCode)
+	}
+}
+
+func TestServerSentEventsAreNotBuffered(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	g := newTestGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, "data: first\n\n")
+		w.(http.Flusher).Flush()
+		<-release
+	})
+	got := make(chan string, 1)
+	go func() {
+		req, _ := http.NewRequest("GET", g.URL+"/users", nil)
+		req.Header.Set("X-API-Key", demoKey)
+		res, err := g.Client().Do(req)
+		if err != nil {
+			return
+		}
+		line, _ := bufio.NewReader(res.Body).ReadString('\n')
+		got <- line
+	}()
+	select {
+	case line := <-got:
+		if line != "data: first\n" {
+			t.Errorf("got %q", line)
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("first event did not arrive while the backend was still streaming")
+	}
+}
+
+// A WebSocket starts as an HTTP upgrade, after which both sides use the raw connection.
+func TestConnectionUpgradesPassThrough(t *testing.T) {
+	g := newTestGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		conn, rw, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n")
+		rw.Flush()
+		line, _ := rw.ReadString('\n')
+		rw.WriteString("echo " + line)
+		rw.Flush()
+	})
+	conn, err := net.Dial("tcp", g.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	fmt.Fprintf(conn, "GET /users HTTP/1.1\r\nHost: x\r\n%s\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n", keyA)
+	reader := bufio.NewReader(conn)
+	res, err := http.ReadResponse(reader, nil)
+	if err != nil || res.StatusCode != 101 {
+		t.Fatalf("upgrade failed: %v %v", res, err)
+	}
+	fmt.Fprint(conn, "hello\n")
+	if line, err := reader.ReadString('\n'); line != "echo hello\n" {
+		t.Errorf("got %q, %v", line, err)
 	}
 }

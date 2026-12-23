@@ -9,7 +9,8 @@ const Unmatched = "unmatched"
 
 // Info belongs to one request and is used only by that request's goroutine.
 type Info struct {
-	Route string // registered route, never the raw path
+	Route    string // registered route, never the raw path
+	TenantID string // empty until the API key is accepted
 }
 
 type contextKey struct{}

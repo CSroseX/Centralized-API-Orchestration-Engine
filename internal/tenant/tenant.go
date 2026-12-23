@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/decisionlog"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/reqinfo"
 )
 
 // key type for context
@@ -26,6 +27,7 @@ var tenants = map[string]Tenant{
 
 // WithContext attaches tenant to request context
 func WithContext(ctx context.Context, t *Tenant) context.Context {
+	reqinfo.From(ctx).TenantID = t.ID
 	return context.WithValue(ctx, tenantKey, t)
 }
 
@@ -57,7 +59,7 @@ func Middleware(next http.Handler) http.Handler {
 		}
 
 		// attach tenant to context
-		ctx := context.WithValue(r.Context(), tenantKey, &tenant)
+		ctx := WithContext(r.Context(), &tenant)
 		r = r.WithContext(ctx)
 
 		decisionlog.LogDecision(r, decisionlog.DecisionAllow, "API Key valid", map[string]any{
@@ -73,7 +75,7 @@ func ResolutionMiddleware(next http.Handler) http.Handler {
 		apiKey := r.Header.Get("X-API-Key")
 		if apiKey != "" {
 			if tenant, ok := Resolve(apiKey); ok {
-				ctx := context.WithValue(r.Context(), tenantKey, tenant)
+				ctx := WithContext(r.Context(), tenant)
 				r = r.WithContext(ctx)
 			}
 		}

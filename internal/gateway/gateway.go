@@ -77,10 +77,13 @@ func New(cfg config.Config, rdb *redis.Client) http.Handler {
 	}))
 	handle("/ready", readyHandler(rdb))
 
-	return middleware.Logging(
-		tenant.ResolutionMiddleware(
-			middleware.Metrics(m,
-				middleware.Tracing(mux))))
+	return middleware.Observe(middleware.Tracing(mux), func(info *reqinfo.Info, status int, duration time.Duration) {
+		tenantID := info.TenantID
+		if tenantID == "" {
+			tenantID = "unknown"
+		}
+		m.Request(info.Route, tenantID, status, duration)
+	})
 }
 
 // readyHandler reports whether the gateway can serve traffic. /health only
