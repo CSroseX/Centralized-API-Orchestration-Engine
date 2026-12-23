@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/httpx"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/reqinfo"
 )
@@ -24,7 +26,7 @@ func New(target *url.URL, timeout time.Duration) http.Handler {
 	transport.MaxIdleConnsPerHost = 100 // the default of 2 reconnects constantly under load
 
 	return &httputil.ReverseProxy{
-		Transport:    transport,
+		Transport:    otelhttp.NewTransport(transport), // sends the trace to the backend
 		ErrorHandler: handleError,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)

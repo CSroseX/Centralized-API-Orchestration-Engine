@@ -3,6 +3,7 @@ package gateway
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,8 +20,14 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/config"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tracing"
 )
 
 const (
@@ -443,5 +451,37 @@ func TestDefaultLimitAndHeaders(t *testing.T) {
 	// A slow test run can refill a token or two.
 	if ok < 100 || ok > 105 {
 		t.Errorf("allowed %d requests, want 100", ok)
+	}
+}
+
+func TestTraceReachesBackendAndNamesRoute(t *testing.T) {
+	flush, err := tracing.Init(context.Background(), func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer flush(context.Background())
+	spans := tracetest.NewInMemoryExporter()
+	otel.GetTracerProvider().(*sdktrace.TracerProvider).RegisterSpanProcessor(sdktrace.NewSimpleSpanProcessor(spans))
+
+	var atBackend string
+	g := newTestGateway(t, func(w http.ResponseWriter, r *http.Request) { atBackend = r.Header.Get("Traceparent") })
+	const traceID = "0af7651916cd43dd8448eb211c80319c"
+	g.get("/users/42", keyA, "Traceparent: 00-"+traceID+"-b7ad6b7169203331-01")
+	if !strings.Contains(atBackend, traceID) {
+		t.Errorf("backend got traceparent %q, want the client's trace", atBackend)
+	}
+	g.Close() // waits until the server span has ended
+
+	var server *tracetest.SpanStub
+	for _, span := range spans.GetSpans() {
+		if span.SpanKind == trace.SpanKindServer {
+			server = &span
+		}
+	}
+	if server == nil || server.Name != "GET /users" || len(server.Events) == 0 {
+		t.Fatalf("unexpected server span: %+v", server)
+	}
+	if !slices.Contains(server.Attributes, attribute.String("gateway.tenant", "tenantA")) {
+		t.Errorf("no tenant on span: %v", server.Attributes)
 	}
 }

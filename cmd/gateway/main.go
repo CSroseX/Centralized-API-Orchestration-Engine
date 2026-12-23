@@ -9,12 +9,13 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/config"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/gateway"
-	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/observability"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tracing"
 )
 
 func main() {
@@ -36,7 +37,17 @@ func run() error {
 	go startMockService(":9001", "/users", `{"service": "users", "status": "ok"}`)
 	go startMockService(":9002", "/orders", `{"service": "orders", "status": "ok"}`)
 
-	defer observability.InitTracer("api-gateway")()
+	flushTraces, err := tracing.Init(ctx, os.Getenv)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := flushTraces(ctx); err != nil {
+			slog.Error("could not flush traces", "error", err)
+		}
+	}()
 
 	rdb := redis.NewClient(cfg.Redis)
 	defer rdb.Close()

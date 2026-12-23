@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/analytics"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/chaos"
@@ -53,8 +56,15 @@ func New(cfg config.Config, rdb *redis.Client) *Gateway {
 	// metrics, so unknown paths cannot create new time series.
 	handle := func(route string, h http.Handler) http.Handler {
 		labelled := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			reqinfo.From(r.Context()).Route = route
+			info := reqinfo.From(r.Context())
+			info.Route = route
 			h.ServeHTTP(w, r)
+			span := trace.SpanFromContext(r.Context())
+			span.SetName(r.Method + " " + route)
+			span.SetAttributes(
+				attribute.String("http.route", route),
+				attribute.String("gateway.tenant", info.TenantID),
+				attribute.String("gateway.request_id", info.ID))
 		})
 		mux.Handle(route, labelled)
 		return labelled
@@ -88,7 +98,18 @@ func New(cfg config.Config, rdb *redis.Client) *Gateway {
 	}))
 	handle("/ready", readyHandler(rdb))
 
-	handler := middleware.Observe(middleware.Tracing(mux), writeTimeout, func(info *reqinfo.Info, status int, duration time.Duration) {
+	traced := otelhttp.NewHandler(mux, "gateway",
+		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
+			return r.Method + " " + reqinfo.From(r.Context()).Route
+		}),
+		otelhttp.WithFilter(func(r *http.Request) bool {
+			switch r.URL.Path {
+			case "/health", "/ready", "/metrics":
+				return false // polled constantly
+			}
+			return true
+		}))
+	handler := middleware.Observe(traced, writeTimeout, func(info *reqinfo.Info, status int, duration time.Duration) {
 		if info.TenantID == "" {
 			m.Request(info.Route, "unknown", status, duration)
 			return

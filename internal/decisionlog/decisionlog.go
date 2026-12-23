@@ -5,6 +5,9 @@ import (
 	"log/slog"
 	"net/http"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/reqinfo"
 )
 
@@ -17,7 +20,7 @@ const (
 	DecisionChaos DecisionType = "CHAOS"
 )
 
-// LogDecision writes one structured log line. The tenant and request ID come
+// LogDecision writes one structured log line and adds an event to the trace. The tenant and request ID come
 // from the gateway's own request info, never from client headers.
 func LogDecision(r *http.Request, decision DecisionType, reason string, extra map[string]any) {
 	info := reqinfo.From(r.Context())
@@ -33,4 +36,6 @@ func LogDecision(r *http.Request, decision DecisionType, reason string, extra ma
 		attrs = append(attrs, name, value)
 	}
 	slog.Info("decision", attrs...)
+	trace.SpanFromContext(r.Context()).AddEvent(reason,
+		trace.WithAttributes(attribute.String("decision", string(decision))))
 }
