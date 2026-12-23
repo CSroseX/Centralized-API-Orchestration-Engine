@@ -92,7 +92,7 @@ func New(cfg config.Config, rdb *redis.Client) *Gateway {
 
 	handle("/demo", only("GET", http.HandlerFunc(web.Demo)))
 	handle("/about", only("GET", http.HandlerFunc(web.About)))
-	mux.Handle("/{$}", only("GET", http.RedirectHandler("/demo", http.StatusFound)))
+	mux.Handle("/{$}", only("GET", http.HandlerFunc(web.Home)))
 	mux.HandleFunc("/", notFound) // keeps the "unmatched" route label
 	handle("/health", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))

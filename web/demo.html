@@ -1,673 +1,676 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>API Gateway - Chaos Engineering Dashboard</title>
-
-<!-- Premium Font -->
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23000'/><path d='M4 16h24M19 7l9 9-9 9' stroke='%233b82f6' stroke-width='4' fill='none'/></svg>">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live demo: API Gateway</title>
+<meta name="description" content="Press a test and watch real requests drive through an API gateway: who gets through, who is stopped, and why.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2300509e'/><path d='M4 16h24M19 7l9 9-9 9' stroke='%23fff' stroke-width='4' fill='none'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800;900&display=swap" rel="stylesheet">
+<!-- Without GSAP the page still works: dots appear where they stopped instead of driving there. -->
+<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/gsap.min.js" integrity="sha384-3vCAhD+a3BOliP3QqjQINn6ZWiZxoqu0WFxX5ZQZgqekDZuSb1mJBrrLMmu94H8f" crossorigin="anonymous"></script>
 <style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
+:root {
+  --sign: #00509e; --sign-deep: #003e7c; --hazard: #ffc60a; --ink: #14202b; --ink-2: #46545f;
+  --page: #eef2f5; --surface: #fff; --line: #c3ccd4; --asphalt: #222b33;
+  --ok: #08733f;     /* got an answer */
+  --stop: #a84600;   /* the gateway said no, as designed */
+  --broken: #c01f1f; /* something went wrong */
+  --stripes: repeating-linear-gradient(-45deg, var(--hazard) 0 9px, #14202b 9px 18px);
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--page); color: var(--ink); font: 400 17px/1.45 Overpass, "Segoe UI", system-ui, sans-serif; }
+::selection { background: var(--hazard); color: var(--ink); }
+button, summary { font: inherit; color: inherit; cursor: pointer; }
+a { color: var(--sign); text-underline-offset: 4px; }
+:focus-visible { outline: 3px solid var(--sign); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.wrap { max-width: 1640px; margin: 0 auto; padding-inline: clamp(16px, 3vw, 48px); }
+.i { width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
-body {
-  font-family: 'Space Grotesk', sans-serif;
-  background: #111;
-  color: #f5f5f5;
-  min-height: 100vh;
+.bar { background: var(--sign); color: #fff; }
+.bar .wrap { display: flex; align-items: center; gap: clamp(14px, 2.2vw, 32px); height: 60px; }
+.bar a { color: inherit; text-decoration: none; font-weight: 600; }
+.bar a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+.bar :focus-visible { outline-color: var(--hazard); }
+.bar .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 19px; white-space: nowrap; }
+.id { display: flex; align-items: center; gap: 14px; margin-right: auto; position: relative; }
+.bar .by { font-size: 15px; white-space: nowrap; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.brand svg { width: 28px; height: 28px; }
+.bar .home { display: flex; align-items: center; gap: 8px; }
+
+.head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 22px; padding-block: 16px 12px; }
+.head h1 { font-size: clamp(30px, 2.7vw, 42px); line-height: 1.1; font-weight: 900; letter-spacing: -.02em; }
+.head p { color: var(--ink-2); font-size: 18px; }
+
+/* Tests */
+.tests { display: flex; gap: 26px; }
+.group { flex: var(--n) 1 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0 8px; grid-template-rows: auto 1fr; }
+.group h2 { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 8px; font-size: 16px; font-weight: 800; margin-bottom: 7px; white-space: nowrap; }
+.group h2 span { font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.test { display: flex; flex-direction: column; text-align: left; background: var(--surface); border: 1.5px solid transparent; border-radius: 11px; padding: 10px 12px 8px; line-height: 1.2; transition: border-color .15s, background-color .15s, transform .2s var(--ease); }
+.test .plate { width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; background: var(--sign); color: #fff; margin-bottom: 8px; }
+.test .plate .i { width: 20px; height: 20px; }
+.test.fault .plate { background: var(--hazard); color: var(--ink); }
+.test b { font-weight: 800; font-size: 16px; }
+.test small { font-size: 14px; line-height: 1.25; color: var(--ink-2); margin-top: 3px; }
+.test:hover:not([aria-disabled=true]) { border-color: var(--sign); transform: translateY(-2px); }
+.test[aria-disabled=true] { cursor: not-allowed; background: #e3e9ee; }
+.test[aria-disabled=true]:not(.running) .plate { background: #c5ced6; color: #46545f; }
+.test[aria-disabled=true] b { color: var(--ink-2); }
+.test.tour { background: var(--sign); color: #fff; }
+.test.tour .plate { background: #fff; color: var(--sign); }
+.test.tour small { color: #dbe9f7; }
+.test.tour[aria-disabled=true]:not(.running) { background: #e3e9ee; }
+.test.tour[aria-disabled=true]:not(.running) small { color: var(--ink-2); }
+.test.running { background: #d3e4f5; border-color: var(--sign); }
+.test.running b, .test.running small { color: var(--ink) !important; }
+
+/* Road and log, side by side */
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) clamp(350px, 27vw, 450px); gap: 22px; margin-top: 16px; scroll-margin-top: 12px; }
+.panel { background: var(--surface); border-radius: 16px; padding: 20px 22px 12px; min-width: 0; }
+.result { min-height: 116px; padding-bottom: 10px; }
+.result-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.result h2 { font-size: clamp(24px, 2vw, 32px); line-height: 1.12; font-weight: 900; letter-spacing: -.015em; }
+.result ul { list-style: none; margin-top: 9px; display: grid; gap: 4px; }
+.result li { display: grid; grid-template-columns: 14px 1fr; gap: 10px; align-items: baseline; max-width: 88ch; line-height: 1.35; }
+.stop-btn { flex: none; display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1.5px solid var(--ink); border-radius: 8px; padding: 8px 16px 6px; font-weight: 600; }
+.stop-btn .i { width: 1em; height: 1em; fill: currentColor; }
+.progress { height: 6px; background: #d5dde4; border-radius: 3px; overflow: hidden; margin-top: 12px; max-width: 520px; }
+.progress i { display: block; height: 100%; background: var(--sign); transform: scaleX(0); transform-origin: left; }
+
+.logs { background: var(--asphalt); color: #e9eff4; border-radius: 16px; display: flex; flex-direction: column; min-width: 0; position: relative; }
+.logs header { padding: 20px 20px 12px; }
+.logs h2 { display: flex; align-items: center; gap: 10px; font-size: 21px; line-height: 1.2; font-weight: 800; }
+.logs header p { font-size: 15px; line-height: 1.35; color: #b5c2cd; margin-top: 5px; }
+.logs :focus-visible { outline-color: var(--hazard); outline-offset: -2px; }
+.tally { display: flex; flex-wrap: wrap; gap: 6px 18px; min-height: 26px; margin-top: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lines { position: relative; flex: 1 1 0; min-height: 240px; overflow-y: auto; border-block: 1px solid #3c4852; font: 13px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace; scrollbar-color: #5c6a76 transparent; }
+.lines:empty::before { content: "The log is empty. Run a test and each reply appears here."; display: block; padding: 16px 20px; font: 16px/1.4 Overpass, sans-serif; color: #b5c2cd; }
+.lines summary { display: grid; grid-template-columns: 62px 40px 34px 1fr; gap: 8px; padding: 5px 20px; list-style: none; align-items: baseline; }
+.lines summary::-webkit-details-marker { display: none; }
+.lines time, .lines .n { color: #9fafbc; }
+.lines details:hover, .lines .marked { background: #35424d; }
+.lines details[open] { background: #18212a; }
+.what { white-space: nowrap; }
+.logs .answered, .logs .slowed { color: #4fdc99; } .logs .blocked { color: #ffa45c; } .logs .broken { color: #ff8686; } .logs .lost { color: #c4d0da; }
+.lines pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; padding: 4px 20px 12px; color: #e9eff4; }
+.proof { min-height: 74px; padding: 12px 20px 10px; font-size: 15px; line-height: 1.35; color: #d5dfe7; }
+
+/* The road */
+.road { list-style: none; display: grid; grid-template-columns: .8fr repeat(5, 1fr); }
+.stop { display: grid; grid-template-rows: 134px 76px auto; min-width: 0; }
+.sign { align-self: end; margin: 0 5px; background: var(--sign); color: #fff; border-radius: 9px; padding: 11px 11px 7px; min-height: 124px; position: relative; }
+.sign::after { content: ""; position: absolute; left: 50%; top: 100%; width: 4px; height: 10px; margin-left: -2px; background: #7d8a95; }
+.sign h3 .i { display: block; width: 22px; height: 22px; margin-bottom: 6px; }
+.sign h3 { white-space: nowrap; font-size: 17px; line-height: 1.15; font-weight: 800; }
+.sign p { font-size: 14.5px; line-height: 1.28; margin-top: 3px; }
+.end .sign { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
+.sign.on { background: var(--hazard); color: #17212b; box-shadow: inset 0 0 0 3px #17212b; }
+.meter { display: block; height: 6px; border-radius: 3px; background: rgb(255 255 255 / .28); overflow: hidden; margin-top: 6px; }
+.meter i { display: block; height: 100%; background: #fff; transform-origin: left; }
+.lane { position: relative; background: var(--asphalt); margin-top: 10px; }
+.lane::before { content: ""; position: absolute; inset: 50% 0 auto; height: 2px; margin-top: -1px; background: repeating-linear-gradient(90deg, #8d979f 0 14px, transparent 14px 28px); }
+.stop:first-child .lane { border-radius: 12px 0 0 12px; }
+.stop:last-child .lane { border-radius: 0 12px 12px 0; }
+.road-box { position: relative; }
+.lane.on::after { content: ""; position: absolute; inset: 0; border: solid transparent; border-width: 8px 0; background: var(--stripes) border-box; -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.arm { position: absolute; z-index: 1; top: 0; bottom: 0; left: 80%; width: 7px; border-radius: 3px; background: repeating-linear-gradient(0deg, #fff 0 8px, #d43b32 8px 16px); transform-origin: top; }
+.bay { padding: 10px 8px 0; min-height: 190px; }
+.count { min-height: 34px; font-size: 15px; font-weight: 600; line-height: 34px; white-space: nowrap; }
+.count b { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; margin-right: 5px; vertical-align: -2px; }
+.pile { display: flex; flex-wrap: wrap; gap: 3px; align-content: flex-start; }
+
+/* One dot is one request. Shape and colour both say how it ended. */
+.dot { display: inline-block; width: 11px; height: 11px; flex: none; border-radius: 50%; background: #fff; }
+.dot.note { background: var(--ink); }
+.dot.answered { background: var(--ok); }
+.dot.slowed { background: transparent; border: 3px solid var(--ok); }
+.dot.blocked { background: var(--stop); border-radius: 1px; }
+.dot.broken { background: var(--broken); border-radius: 0; clip-path: polygon(22% 0, 50% 28%, 78% 0, 100% 22%, 72% 50%, 100% 78%, 78% 100%, 50% 72%, 22% 100%, 0 78%, 28% 50%, 0 22%); }
+.dot.lost { background: #6c7883; border-radius: 1px; transform: rotate(45deg) scale(.8); }
+.mover { position: absolute; z-index: 2; left: -5.5px; top: -5.5px; pointer-events: none; will-change: transform; }
+.lane-look.answered, .lane-look.slowed { background: #3fd28b; border: 0; }
+.lane-look.slowed { background: var(--asphalt); border: 3px solid #3fd28b; }
+.lane-look.blocked { background: #ff9a4d; }
+.lane-look.broken { background: #ff6d6d; }
+
+.pile .marked { outline: 3px solid var(--sign); outline-offset: 1px; }
+
+.more { padding-block: 22px 40px; color: var(--ink-2); font-size: 16px; max-width: 100ch; }
+.more p + p { margin-top: 8px; }
+
+@media (max-width: 1180px) {
+  .tests { flex-wrap: wrap; gap: 18px; }
+  .group:last-child { flex-basis: 100%; }
+  .stage { grid-template-columns: minmax(0, 1fr); }
+  .lines { flex: none; height: 320px; }
+  }
+
+/* Phones: the road runs downwards */
+@media (max-width: 760px) {
+  .road { grid-template-columns: 1fr; }
+  .stop { grid-template: "lane sign" auto "lane bay" auto / 48px 1fr; }
+  .sign { grid-area: sign; align-self: start; min-height: 0; margin: 6px 0 0 12px; }
+  .sign::after { left: -12px; top: 18px; width: 12px; height: 4px; margin: 0; }
+  .lane { grid-area: lane; margin: 0; }
+  .stop:not(:last-child) .lane { margin-bottom: -1px; }
+  .lane::before { inset: 0 auto 0 50%; width: 2px; height: auto; margin: 0 0 0 -1px; background: repeating-linear-gradient(#8d979f 0 14px, transparent 14px 28px); }
+  .stop:first-child .lane { border-radius: 8px 8px 0 0; }
+  .stop:last-child .lane { border-radius: 0 0 8px 8px; }
+  .lane.on::after { border-width: 0 8px; }
+  .arm { top: 82%; bottom: auto; left: 0; width: 100%; height: 7px; transform-origin: left; background: repeating-linear-gradient(90deg, #fff 0 8px, #d43b32 8px 16px); }
+  .bay { grid-area: bay; min-height: 48px; padding: 4px 0 8px 14px; }
+}
+@media (max-width: 760px) {
+  .bar .opt { display: none; }
+  .bar .brand { align-items: flex-start; line-height: 19px; }
+  .bar .by { position: absolute; left: 38px; top: 18px; font-size: 14px; line-height: 17px; }
+  .tests { display: block; }
+  .group { grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; }
+  .group h2 { margin-bottom: 0; }
+  .panel { padding: 18px 14px 12px; }
+  .lines summary { padding-inline: 14px; grid-template-columns: 60px 36px 32px 1fr; gap: 6px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- Icons: Lucide, ISC licence -->
+  <symbol id="i-key-round" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /> <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4" /> <path d="M3.34 19a10 10 0 1 1 17.32 0" /></symbol>
+  <symbol id="i-construction" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="8" rx="1" /> <path d="M17 14v7" /> <path d="M7 14v7" /> <path d="M17 3v3" /> <path d="M7 3v3" /> <path d="M10 14 2.3 6.3" /> <path d="m14 6 7.7 7.7" /> <path d="m8 6 8 8" /></symbol>
+  <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /> <path d="m9 12 2 2 4-4" /></symbol>
+  <symbol id="i-waypoints" viewBox="0 0 24 24"><path d="m10.586 5.414-5.172 5.172" /> <path d="m18.586 13.414-5.172 5.172" /> <path d="M6 12h12" /> <circle cx="12" cy="20" r="2" /> <circle cx="12" cy="4" r="2" /> <circle cx="20" cy="12" r="2" /> <circle cx="4" cy="12" r="2" /></symbol>
+  <symbol id="i-scroll-text" viewBox="0 0 24 24"><path d="M15 12h-5" /> <path d="M15 8h-5" /> <path d="M19 17V5a2 2 0 0 0-2-2H4" /> <path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3" /></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z" /> <path d="M20.7 3.3 9.34 14.66" /></symbol>
+  <symbol id="i-car-front" viewBox="0 0 24 24"><path d="m21 8-2 2-1.5-3.7A2 2 0 0 0 15.646 5H8.4a2 2 0 0 0-1.903 1.257L5 10 3 8" /> <path d="M7 14h.01" /> <path d="M17 14h.01" /> <rect width="18" height="8" x="3" y="10" rx="2" /> <path d="M5 18v2" /> <path d="M19 18v2" /></symbol>
+  <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="M4.929 4.929 19.07 19.071" /></symbol>
+  <symbol id="i-server-off" viewBox="0 0 24 24"><path d="M7 2h13a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-5" /> <path d="M10 10 2.5 2.5C2 2 2 2.5 2 5v3a2 2 0 0 0 2 2z" /> <path d="M22 17v-1a2 2 0 0 0-2-2h-1" /> <path d="M4 14a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h16.5l1-.5.5.5-8-8z" /> <path d="M6 18h.01" /> <path d="m2 2 20 20" /></symbol>
+  <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M5 22h14" /> <path d="M5 2h14" /> <path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22" /> <path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" /></symbol>
+  <symbol id="i-unplug" viewBox="0 0 24 24"><path d="m19 5 3-3" /> <path d="m2 22 3-3" /> <path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z" /> <path d="M7.5 13.5 10 11" /> <path d="M10.5 16.5 13 14" /> <path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z" /></symbol>
+  <symbol id="i-cloud-lightning" viewBox="0 0 24 24"><path d="M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973" /> <path d="m13 12-3 5h4l-3 5" /></symbol>
+  <symbol id="i-smartphone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2" ry="2" /> <path d="M12 18h.01" /></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2" ry="2" /> <rect width="20" height="8" x="2" y="14" rx="2" ry="2" /> <line x1="6" x2="6.01" y1="6" y2="6" /> <line x1="6" x2="6.01" y1="18" y2="18" /></symbol>
+  <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="m16 9-5.5 5.5L8 12" /></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14" /> <path d="m12 5 7 7-7 7" /></symbol>
+  <symbol id="i-square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /></symbol>
+  <symbol id="i-house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /> <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></symbol>
+  <symbol id="i-workflow" viewBox="0 0 24 24"><rect width="8" height="8" x="3" y="3" rx="2" /> <path d="M7 11v4a2 2 0 0 0 2 2h4" /> <rect width="8" height="8" x="13" y="13" rx="2" /></symbol>
+  <symbol id="i-route-off" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3" /> <path d="M9 19h8.5c.4 0 .9-.1 1.3-.2" /> <path d="M5.2 5.2A3.5 3.53 0 0 0 6.5 12H12" /> <path d="m2 2 20 20" /> <path d="M21 15.3a3.5 3.5 0 0 0-3.3-3.3" /> <path d="M15 5h-4.3" /> <circle cx="18" cy="5" r="3" /></symbol>
+</svg>
+
+<header class="bar"><div class="wrap">
+  <div class="id"><a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="1.5" y="1.5" width="29" height="29" rx="6" fill="none" stroke="#fff" stroke-width="2.4"/><path d="M6 16h18M17 9l7 7-7 7" stroke="#fff" stroke-width="3.4" fill="none"/></svg>API Gateway</a><a class="by" href="https://www.linkedin.com/in/chitranshatlkdin/" target="_blank" rel="noopener">by Chitransh</a></div>
+  <a class="home" href="/"><svg class="i" aria-hidden="true"><use href="#i-house"/></svg>Home</a>
+  <a class="opt" href="/#architecture">Architecture</a>
+  <a class="opt" href="https://github.com/CSroseX/Centralized-API-Orchestration-Engine" target="_blank" rel="noopener">Code</a>
+</div></header>
+
+<main class="wrap">
+  <div class="head"><h1>Live demo</h1><p>Press a test. The road shows where each request goes, and the log shows what the gateway replied.</p></div>
+  <section class="tests" id="tests" aria-label="Tests you can run"></section>
+
+  <div class="stage">
+    <section class="panel" aria-label="What happened">
+      <div class="result" id="result">
+        <div class="result-head">
+          <div role="status">
+            <h2 id="title">Press any test to send real requests</h2>
+            <ul id="lines"><li><span class="dot note"></span><span>Each dot is one request. It parks under the place where its trip ended.</span></li></ul>
+          </div>
+          <button class="stop-btn" id="stop" hidden><svg class="i" aria-hidden="true"><use href="#i-square"/></svg>Stop</button>
+        </div>
+        <div class="progress" id="progress" hidden><i></i></div>
+      </div>
+      <div class="road-box">
+        <ol class="road" id="road">
+          <li class="stop end" data-stop="app"><div class="sign"><h3><svg class="i" aria-hidden="true"><use href="#i-smartphone"/></svg><span>App</span></h3><p>Requests start here</p></div><div class="lane"></div><div class="bay"><div class="count"></div><div class="pile"></div></div></li>
+          <li class="stop" data-stop="auth"><div class="sign"><h3><svg class="i" aria-hidden="true"><use href="#i-key-round"/></svg><span>Key check</span></h3><p>Do we know this customer?</p></div><div class="lane"><i class="arm"></i></div><div class="bay"><div class="count"></div><div class="pile"></div></div></li>
+          <li class="stop" data-stop="chaos"><div class="sign" id="faultSign"><h3><svg class="i" aria-hidden="true"><use href="#i-construction"/></svg><span id="faultTitle">Fault zone</span></h3><p id="faultText">Open road. Your faults happen here.</p></div><div class="lane"></div><div class="bay"><div class="count"></div><div class="pile"></div></div></li>
+          <li class="stop" data-stop="ratelimit"><div class="sign"><h3><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg><span>Speed limit</span></h3><p id="limitText">Did this customer send too many?</p><span class="meter" id="meter" hidden><i></i></span></div><div class="lane"><i class="arm"></i></div><div class="bay"><div class="count"></div><div class="pile"></div></div></li>
+          <li class="stop" data-stop="backend"><div class="sign"><h3><svg class="i" aria-hidden="true"><use href="#i-server"/></svg><span>Server</span></h3><p>Does the work the app asked for</p></div><div class="lane"></div><div class="bay"><div class="count"></div><div class="pile"></div></div></li>
+          <li class="stop end" data-stop="done"><div class="sign"><h3><svg class="i" aria-hidden="true"><use href="#i-circle-check"/></svg><span>Answered</span></h3><p>The app got its reply</p></div><div class="lane"></div><div class="bay"><div class="count"></div><div class="pile"></div></div></li>
+        </ol>
+        <div id="cars" aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <section class="logs" aria-labelledby="logTitle">
+      <header>
+        <h2 id="logTitle"><svg class="i" aria-hidden="true"><use href="#i-scroll-text"/></svg>Gateway replies</h2>
+        <p>One line per real reply. Point at a line to find its dot. Open it for the raw headers.</p>
+        <div class="tally" id="tally"></div>
+      </header>
+      <div class="lines" id="log" tabindex="0" role="region" aria-label="Log of replies"></div>
+      <p class="proof" id="proof"></p>
+    </section>
+  </div>
+
+  <div class="more">
+    <p>The road is drawn from the <code>Server-Timing</code> header of each reply, the same header the log shows. To check it yourself, open your browser's developer tools and look at the Network tab. <span id="totals"></span></p>
+    <p><a href="https://csrosex.grafana.net/public-dashboards/3c2996c1426f4726bbd53f729b5c2a2c" target="_blank" rel="noopener">Grafana dashboard</a> (shows "No data" while metrics collection is paused)</p>
+  </div>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const KEY_A = "sk_test_123", KEY_B = "sk_test_456"; // the public demo customers
+const FAULT_SECONDS = 8;  // requests keep coming for 4 s after the fault ends, to show the recovery
+
+const TESTS = [
+  { group: "See how it works", size: 3 },
+  { id: "tour", icon: "play", tour: ["normal", "flood", "down"], name: "Guided tour", hint: "Three tests in 40 seconds" },
+  { id: "one", icon: "send", name: "One request", hint: "Follow it step by step", n: 1, rate: 1, watch: "It waits at the app until the gateway replies. Then it drives the path the gateway reported." },
+  { id: "normal", icon: "car-front", name: "Normal traffic", hint: "20 that should all pass", n: 20, rate: 5, watch: "These have a valid key and stay under the limit, so the barriers should lift for all of them." },
+  { group: "Try to get past the gateway", size: 2 },
+  { id: "badkey", icon: "key-round", name: "Wrong key", hint: "12 from a stranger", n: 12, rate: 6, key: "wrong_key", watch: "Watch the barrier at the key check." },
+  // The second customer, so that this test does not use up the limit of the others.
+  { id: "flood", icon: "gauge", name: "Far too many", hint: "150 in 3 seconds", n: 150, rate: 50, key: KEY_B, watch: "Each customer may only send so many. Watch the barrier at the speed limit when they run out." },
+  { group: "Break something on purpose", size: 4, fault: true },
+  { id: "down", icon: "server-off", name: "Server down", hint: "All fail for 8 seconds", fault: { fail_backend: true }, during: "the server is out" },
+  { id: "slow", icon: "hourglass", name: "Slow", hint: "Adds 2 seconds to each", fault: { slow_ms: 2000 }, during: "everything is 2 seconds slower" },
+  { id: "lossy", icon: "unplug", name: "Lossy", hint: "About 3 in 10 disappear", fault: { drop_percent: 30 }, during: "about 3 in 10 requests get lost" },
+  { id: "both", icon: "cloud-lightning", name: "Slow and lossy", hint: "Adds 1 second, loses some", fault: { slow_ms: 1000, drop_percent: 20 }, during: "requests are slower and some get lost" },
+];
+for (const t of TESTS) if (t.fault && t.id) Object.assign(t, { n: 24, rate: 2 });
+
+/* ---------- The list of tests ---------- */
+let group;
+for (const t of TESTS) {
+  if (t.group) {
+    group = document.createElement("div");
+    group.className = "group";
+    group.style.setProperty("--n", t.size);
+    group.innerHTML = "<h2></h2>";
+    group.firstChild.textContent = t.group;
+    if (t.fault) group.firstChild.insertAdjacentHTML("beforeend", '<span id="faultWait"></span>');
+    $("tests").append(group);
+    continue;
+  }
+  const b = t.button = document.createElement("button");
+  b.className = "test" + (t.fault ? " fault" : "") + (t.tour ? " tour" : "");
+  b.innerHTML = '<span class="plate"><svg class="i" aria-hidden="true"><use href="#i-' + t.icon + '"/></svg></span><b></b><small></small>';
+  b.children[1].textContent = t.name;
+  b.lastChild.textContent = t.hint;
+  b.onclick = () => { if (b.getAttribute("aria-disabled") !== "true") start(t); };
+  group.append(b);
 }
 
-/* Layout */
-.container {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 2rem;
+/* ---------- The road ---------- */
+const road = $("road");
+const stops = Object.fromEntries([...road.children].map(li => [li.dataset.stop, {
+  lane: li.querySelector(".lane"), arm: li.querySelector(".arm"),
+  count: li.querySelector(".count"), pile: li.querySelector(".pile"), parked: 0,
+}]));
+const ORDER = Object.keys(stops);
+const phone = matchMedia("(max-width: 760px)");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+addEventListener("DOMContentLoaded", () => window.gsap?.ticker.lagSmoothing(0)); // after a slow frame, catch up
+const moving = () => window.gsap && !calm.matches && !document.hidden;
+
+function centre(el) {
+  const a = el.getBoundingClientRect(), r = road.getBoundingClientRect();
+  return { x: a.left - r.left + a.width / 2, y: a.top - r.top + a.height / 2 };
 }
 
-.layout-columns {
-  display: grid;
-  grid-template-columns: 1.6fr 1fr;
-  gap: 1.5rem;
-  align-items: start;
+function arm(stop, open) {
+  const el = stops[stop].arm;
+  if (!el || !moving()) return;
+  const axis = phone.matches ? "scaleX" : "scaleY";
+  if (open) {
+    gsap.killTweensOf(el);
+    gsap.timeline()
+      .to(el, { [axis]: .12, duration: .12, ease: "power2.out" })
+      .to(el, { [axis]: 1, duration: .25, ease: "power2.in" }, "+=.35");
+  } else {
+    gsap.fromTo(el, { [axis]: 1, x: 0 }, { keyframes: { x: [0, -4, 3, 0] }, duration: .25, overwrite: true });
+  }
+}
+phone.addEventListener("change", () => window.gsap && gsap.set(".arm", { clearProps: "all" }));
+
+function park(stop, dot) {
+  const s = stops[stop];
+  dot.style.visibility = "";
+  s.count.innerHTML = "<b></b>" + (stop === "done" ? "answered" : stop === "app" ? "no reply" : "stopped");
+  s.count.firstChild.textContent = ++s.parked;
 }
 
-@media (max-width: 1024px) {
-  .layout-columns {
-    grid-template-columns: 1fr;
+function clearRoad() {
+  document.querySelectorAll(".mover").forEach(m => { window.gsap && gsap.killTweensOf(m); m.remove(); });
+  clearLog();
+  for (const s of Object.values(stops)) { s.parked = 0; s.count.textContent = ""; s.pile.replaceChildren(); }
+}
+
+// A request on its way to the gateway waits in the first lane until the reply comes.
+function newMover() {
+  if (!moving()) return null;
+  const el = document.createElement("i");
+  el.className = "dot mover";
+  const c = centre(stops.app.lane), wobble = (Math.random() - .5) * 26;
+  el.wobble = wobble;
+  $("cars").append(el);
+  gsap.set(el, phone.matches ? { x: c.x + wobble, y: c.y } : { x: c.x + (Math.random() - .5) * 30, y: c.y + wobble });
+  gsap.fromTo(el, { scale: 0 }, { scale: 1, duration: .15 });
+  gsap.to(el, { scale: .55, duration: .4, delay: .3, repeat: -1, yoyo: true, ease: "sine.inOut" });
+  return el;
+}
+
+// Replays the path the gateway reported. Resolves when the dot is parked.
+function drive(el, r, single) {
+  const dot = document.createElement("i");
+  dot.className = "dot " + r.kind;
+  dot.dataset.n = r.index + 1;
+  stops[r.stop].pile.append(dot);
+  if (!el || !moving()) { el?.remove(); park(r.stop, dot); return Promise.resolve(); }
+
+  dot.style.visibility = "hidden"; // keeps its place while the mover drives there
+  gsap.killTweensOf(el);
+  const hop = single ? .75 : .3, w = el.wobble;
+  const at = stop => { const c = centre(stops[stop].lane); return phone.matches ? { x: c.x + w, y: c.y } : { x: c.x, y: c.y + w }; };
+  return new Promise(resolve => {
+    const tl = gsap.timeline({ defaults: { duration: hop, ease: single ? "power1.inOut" : "none" }, onComplete: finish, onInterrupt: resolve });
+    function finish() { el.remove(); park(r.stop, dot); resolve(); }
+    tl.set(el, { scale: 1 });
+    const path = ORDER.slice(1, ORDER.indexOf(r.stop) + 1);
+    for (const stop of path) {
+      tl.to(el, at(stop));
+      const last = stop === r.stop;
+      if (stop === "chaos" && r.slowed) {
+        tl.call(() => { el.className = "dot mover lane-look slowed"; });
+        tl.to(el, { [phone.matches ? "y" : "x"]: "+=22", duration: .9, ease: "none" });
+      }
+      if (last) tl.call(() => { el.className = "dot mover lane-look " + r.kind; if (r.kind === "blocked") arm(stop, false); });
+      else if (stops[stop].arm) tl.call(arm, [stop, true]);
+    }
+    tl.to(el, { x: () => centre(dot).x, y: () => centre(dot).y, duration: .35, ease: "power2.in" }, r.kind === "blocked" ? "+=.2" : ">");
+  });
+}
+
+/* ---------- Requests ---------- */
+// Reads the gateway's own report, for example: gw-auth;desc="ok";dur=0.003, gw-chaos;desc="off";dur=0
+const readSteps = header => [...(header || "").matchAll(/gw-(\w+);desc="(\w+)";dur=([\d.]+)/g)]
+  .map(([, name, outcome, ms]) => ({ name, outcome, ms: +ms }));
+
+function judge(status, steps) {
+  const last = steps.at(-1), chaos = steps.find(s => s.name === "chaos");
+  if (!last || !stops[last.name]) return { stop: "app", kind: "lost", why: "lost" };
+  const slowed = chaos?.outcome === "delayed";
+  if (last.name === "backend" && last.outcome === "ok" && status < 400)
+    return { stop: "done", kind: slowed ? "slowed" : "answered", why: slowed ? "slowed" : "answered", slowed };
+  const refused = last.name === "auth" || last.outcome === "blocked";
+  return { stop: last.name, kind: refused ? "blocked" : "broken", why: last.name + "_" + last.outcome, slowed };
+}
+
+const RAW = ["X-Request-ID", "X-RateLimit-Limit", "X-RateLimit-Remaining", "Retry-After", "Server-Timing"];
+
+async function send(test, index, signal) {
+  const began = performance.now();
+  let status = 0, steps = [], raw = [];
+  try {
+    const res = await fetch("/users", { cache: "no-store", signal, headers: { "X-API-Key": test.key || KEY_A } });
+    await res.text();
+    status = res.status;
+    raw = RAW.filter(h => res.headers.has(h)).map(h => h + ": " + res.headers.get(h));
+    steps = readSteps(res.headers.get("Server-Timing"));
+    showLimit(res.headers.get("X-RateLimit-Remaining"), res.headers.get("X-RateLimit-Limit"));
+  } catch (err) { if (signal.aborted) throw err; }
+  const r = { index, status, steps, raw, ms: performance.now() - began, ...judge(status, steps) };
+  writeLog(r);
+  return r;
+}
+
+function showLimit(left, limit) {
+  if (left === null || !+limit) return;
+  $("limitText").textContent = left + " of " + limit + " left";
+  $("meter").hidden = false;
+  const scaleX = Math.min(1, left / limit), bar = $("meter").firstChild;
+  if (moving()) gsap.to(bar, { scaleX, duration: .3, overwrite: true }); else bar.style.transform = "scaleX(" + scaleX + ")";
+}
+
+const wait = (ms, signal) => new Promise((resolve, reject) => {
+  if (signal.aborted) return reject(new Error("stopped"));
+  const timer = setTimeout(resolve, ms);
+  signal.addEventListener("abort", () => { clearTimeout(timer); reject(new Error("stopped")); }, { once: true });
+});
+
+/* ---------- Running a test ---------- */
+let running = null; // the AbortController of the current run
+
+async function start(test) {
+  if (running) return;
+  const control = running = new AbortController();
+  test.button.classList.add("running");
+  $("stop").hidden = false;
+  lockButtons();
+  // Bring the road into view if the window is too short to show it.
+  const stage = document.querySelector(".stage");
+  if (stops.app.lane.getBoundingClientRect().bottom + 90 > innerHeight || stage.getBoundingClientRect().top < 0)
+    stage.scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" });
+  try {
+    if (test.tour) {
+      for (const [i, id] of test.tour.entries()) {
+        if (i) await wait(5500, control.signal); // time to read the last result
+        await run(TESTS.find(t => t.id === id), control.signal, "Part " + (i + 1) + " of " + test.tour.length + ". ");
+      }
+    } else await run(test, control.signal, "");
+  } catch (err) {
+    if (!control.signal.aborted) throw err;
+    clearRoad();
+    say("Stopped", [["note", "Press any test to start again."]]);
+  } finally {
+    running = null;
+    test.button.classList.remove("running");
+    $("stop").hidden = $("progress").hidden = true;
+    lockButtons();
+  }
+}
+$("stop").onclick = () => running?.abort();
+
+async function run(test, signal, prefix) {
+  clearRoad();
+  if (test.fault) {
+    say(prefix + "Starting the fault", []);
+    const res = await startFault(test.fault, signal);
+    if (!res.ok) { say("The fault did not start", [["note", res.message]]); return; }
+  }
+  say(prefix + (test.n === 1 ? "Sending one request" : "Sending " + test.n + " requests"),
+    test.fault ? [["note", "For " + FAULT_SECONDS + " seconds " + test.during + ". Then the fault ends by itself. Watch the traffic recover."]]
+      : [["note", test.watch]]);
+  const bar = $("progress").firstChild;
+  $("progress").hidden = false;
+  bar.style.transform = "scaleX(0)";
+  let finished = 0;
+  const before = await counter();
+  const results = await Promise.all(Array.from({ length: test.n }, async (_, i) => {
+    await wait(i * 1000 / test.rate, signal);
+    const mover = newMover();
+    const r = await send(test, i, signal);
+    await drive(mover, r, test.n === 1);
+    if (signal.aborted) throw new Error("stopped");
+    bar.style.transform = "scaleX(" + ++finished / test.n + ")";
+    return r;
+  }));
+  $("progress").hidden = true;
+  explain(test, results, prefix);
+  const after = await counter();
+  const expected = results.filter(r => r.steps.length > 1).length; // those that got past the key check
+  if (before !== null && after !== null) $("proof").textContent = after === before && !expected ? "The gateway counts requests past the key check. Its counter did not move, so none got in."
+    : "The gateway's own counter went up by " + (after - before) + ". This log shows " + expected + " past the key check."
+    + (after - before > expected ? " The rest came from other visitors." : "");
+}
+
+/* ---------- Saying what happened ---------- */
+function say(title, lines) {
+  $("title").textContent = title;
+  $("lines").replaceChildren(...lines.map(([kind, text]) => {
+    const li = document.createElement("li");
+    li.innerHTML = '<span class="dot ' + kind + '"></span><span></span>';
+    li.lastChild.textContent = text;
+    return li;
+  }));
+}
+
+const was = n => n === 1 ? "1 was " : n + " were ";
+const REASONS = {
+  answered: n => n + " passed every checkpoint and got an answer.",
+  slowed: (n, rs) => n + " got an answer, but late: the fault held " + (n === 1 ? "it" : "each one") + " for " + (heldFor(rs[0]) / 1000).toFixed(1) + " seconds.",
+  auth_invalid: n => was(n) + "turned away at the key check, because the gateway does not know the key. The server never saw " + (n === 1 ? "it." : "them."),
+  auth_missing: n => was(n) + "turned away at the key check, because no key was sent.",
+  ratelimit_blocked: n => was(n) + "turned away at the speed limit, because this customer sent too many. This keeps one customer from slowing down everyone else.",
+  ratelimit_unavailable: n => was(n) + "stopped, because the gateway could not check the limit. It says no when it is unsure.",
+  chaos_failed: n => n + " failed in the fault zone. The app got an error right away instead of waiting.",
+  chaos_dropped: n => was(n) + "lost in the fault zone and never reached the server.",
+  backend_unavailable: n => n + " reached the server, but it was not running.",
+  backend_timeout: n => n + " reached the server, but it took too long to answer.",
+  lost: n => n + " got no usable reply from the gateway. If it was asleep, it can take a minute to wake up. Try again shortly.",
+};
+
+function explain(test, results, prefix) {
+  const total = results.length, answered = results.filter(r => r.stop === "done").length;
+  const groups = Map.groupBy ? Map.groupBy(results, r => r.why) : results.reduce((m, r) => m.set(r.why, [...(m.get(r.why) || []), r]), new Map());
+  const lines = [...groups].map(([why, rs]) => [rs[0].kind, REASONS[why] ? REASONS[why](rs.length, rs) : rs.length + " stopped with an unexpected error."]);
+  let title = answered === total ? "All " + total + " requests got an answer"
+    : answered === 0 ? "None of the " + total + " requests got through"
+    : answered + " of " + total + " requests got an answer";
+  if (total === 1) title = answered ? "Your request got its answer in " + Math.round(results[0].ms) + " ms" : "Your request was stopped";
+  const hit = r => r.steps.some(s => s.name === "chaos" && s.outcome !== "off");
+  if (test.fault && results.some(hit) && !hit(results.at(-1)) && results.at(-1).stop === "done")
+    lines.push(["answered", "When the fault ended, traffic went back to normal by itself."]);
+  say(prefix + title, lines);
+}
+
+/* ---------- The log: one line per reply, written when the reply arrives ---------- */
+const logBox = $("log");
+let tally = new Map();
+const OUTCOMES = {
+  answered: () => "answered", slowed: r => "answered " + (heldFor(r) / 1000).toFixed(1) + " s late",
+  auth_invalid: () => "unknown key", auth_missing: () => "no key", ratelimit_blocked: () => "over the limit",
+  ratelimit_unavailable: () => "limit unknown", chaos_failed: () => "failed by fault", chaos_dropped: () => "lost by fault",
+  backend_unavailable: () => "server not running", backend_timeout: () => "server too slow", lost: () => "no usable reply",
+};
+const heldFor = r => r.steps.find(s => s.name === "chaos").ms;
+
+function clearLog() {
+  tally = new Map();
+  logBox.replaceChildren();
+  $("tally").replaceChildren();
+  $("proof").textContent = "";
+}
+
+function writeLog(r) {
+  const line = document.createElement("details");
+  line.dataset.n = r.index + 1;
+  line.innerHTML = '<summary><time></time><span class="n"></span><b class="' + r.kind + '"></b><span class="what ' + r.kind + '"></span></summary><pre></pre>';
+  const [time, n, code, what] = line.firstChild.children;
+  time.textContent = new Date().toTimeString().slice(0, 8);
+  n.textContent = "#" + (r.index + 1);
+  code.textContent = r.status || "none";
+  what.textContent = OUTCOMES[r.why]?.(r) || r.why.replace("_", " ");
+  line.lastChild.textContent = "GET /users\nStatus: " + (r.status || "none") + "\n" + r.raw.join("\n").replaceAll(", gw-", ",\n  gw-") + "\nRound trip: " + Math.round(r.ms) + " ms";
+  const follow = logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 60;
+  logBox.append(line);
+  if (follow) logBox.scrollTop = logBox.scrollHeight;
+  const key = r.status || "none", t = tally.get(key) || { n: 0, kind: r.kind };
+  t.n++;
+  tally.set(key, t);
+  $("tally").replaceChildren(...[...tally].map(([status, t]) => {
+    const chip = document.createElement("span");
+    chip.innerHTML = '<b class="' + t.kind + '"></b>';
+    chip.firstChild.textContent = status;
+    chip.append(" × " + t.n);
+    return chip;
+  }));
+}
+
+// Pointing at a log line marks its dot, and the other way round.
+function link(from, to) {
+  from.addEventListener("pointerover", e => mark(e.target.closest("[data-n]")?.dataset.n, to));
+  from.addEventListener("pointerleave", () => mark(null));
+}
+function mark(n, scrollIn) {
+  document.querySelectorAll(".marked").forEach(el => el.classList.remove("marked"));
+  if (!n) return;
+  document.querySelectorAll('.pile [data-n="' + n + '"], #log [data-n="' + n + '"]').forEach(el => el.classList.add("marked"));
+  if (scrollIn === logBox) { const el = logBox.querySelector(".marked"); if (el) logBox.scrollTop = el.offsetTop - logBox.clientHeight / 2; }
+}
+link(logBox, road);
+link(road, logBox);
+logBox.addEventListener("focusin", e => mark(e.target.closest("[data-n]")?.dataset.n));
+
+// A second witness: the gateway counts requests itself, on the server.
+async function counter() {
+  try { return (await (await fetch("/admin/chaos/status", { cache: "no-store" })).json()).stats.total_requests; } catch { return null; }
+}
+
+/* ---------- Faults: the state is shared by everyone who visits ---------- */
+let fault = { on: false, until: 0, free: 0 };
+
+async function startFault(config, signal) {
+  try {
+    const res = await fetch("/admin/chaos", { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...config, duration_sec: FAULT_SECONDS }) });
+    const data = await res.json();
+    if (res.ok) { setFault(data); return { ok: true }; }
+    refreshFault();
+    return { ok: false, message: res.status === 409 ? "Another fault is running or has just ended. " + (data.message || "").replace(/^.*?(Try again)/, "$1") : data.message || "The gateway refused it." };
+  } catch (err) {
+    if (signal.aborted) throw err;
+    return { ok: false, message: "The gateway did not answer. Try again in a minute." };
   }
 }
 
-/* Navbar */
-.navbar {
-  background: #000;
-  padding: 1rem 2rem;
-  border-bottom: 3px solid #3b82f6;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  box-shadow: 4px 4px 0 #3b82f6;
+async function refreshFault() {
+  try {
+    const res = await fetch("/admin/chaos/status", { cache: "no-store" });
+    if (res.ok) setFault(await res.json());
+  } catch { /* the next check may work */ }
 }
 
-.navbar-brand {
-  font-size: 1.6rem;
-  font-weight: 700;
-  color: #fff;
+function setFault(s) {
+  const now = Date.now(), wasOn = fault.on;
+  fault = { on: s.enabled, until: now + s.remaining_sec * 1000, free: now + s.public_wait_sec * 1000,
+    text: s.error_percent ? "Every request fails here" : [s.delay_ms && "Adds " + s.delay_ms / 1000 + " s", s.drop_percent && "loses " + s.drop_percent + " in 100"].filter(Boolean).join(", ").replace(/^l/, "L") };
+  $("totals").textContent = "Since the gateway started, for all visitors, the fault zone has seen " + s.stats.total_requests + " requests: " + s.stats.failed_requests + " failed, " + s.stats.dropped_requests + " lost, " + s.stats.delayed_requests + " slowed.";
+  tick();
+  if (fault.on && !wasOn && moving()) gsap.from("#faultSign", { y: -26, rotation: -4, duration: .5, ease: "back.out(2)", clearProps: "transform" });
 }
 
-.navbar-links {
-  display: flex;
-  gap: 2rem;
+function tick() {
+  const now = Date.now(), left = Math.ceil((fault.until - now) / 1000), free = Math.ceil((fault.free - now) / 1000);
+  if (left <= 0) fault.on = false;
+  $("faultSign").classList.toggle("on", fault.on);
+  stops.chaos.lane.classList.toggle("on", fault.on);
+  $("faultTitle").textContent = fault.on ? "Fault: " + left + " s" : "Fault zone";
+  $("faultText").textContent = fault.on ? fault.text : "Open road. Your faults happen here.";
+  $("faultWait").textContent = free > 0 ? "ready in " + free + " s" : "";
+  lockButtons();
 }
 
-.nav-link {
-  color: #ccc;
-  text-decoration: none;
-  font-weight: 500;
-  border-bottom: 2px solid transparent;
+// aria-disabled, because a disabled button would lose the keyboard focus.
+function lockButtons() {
+  const cooling = fault.free > Date.now();
+  for (const t of TESTS) if (t.button) t.button.setAttribute("aria-disabled", !!running || (!!t.fault && cooling));
 }
 
-.nav-link:hover {
-  color: #fff;
-  border-bottom: 2px solid #3b82f6;
+// Links such as /demo#flood run that test. The hash is removed so that a reload does not run it again.
+function runFromLink() {
+  const test = TESTS.find(t => t.id && "#" + t.id === location.hash);
+  if (!test) return;
+  history.replaceState(null, "", location.pathname);
+  if (test.button.getAttribute("aria-disabled") === "true") say("This test is not ready yet", [["note", "Another test or fault is still running. Press the button once it is ready."]]);
+  else start(test);
 }
-
-.nav-link.active {
-  color: #3b82f6;
-  border-bottom: 2px solid #3b82f6;
-}
-
-.navbar-credit {
-  font-size: 0.875rem;
-  color: #aaa;
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-}
-
-.navbar-credit span {
-  color: #3b82f6;
-  font-weight: 600;
-}
-
-.social-link {
-  color: #aaa;
-  text-decoration: none;
-  border: 2px solid #3b82f6;
-  padding: 0.25rem 0.75rem;
-  box-shadow: 3px 3px 0 #3b82f6;
-}
-
-.social-link:hover {
-  background: #3b82f6;
-  color: #000;
-}
-
-/* Card */
-.card {
-  background: #1a1a1a;
-  border: 3px solid #000;
-  padding: 1.5rem;
-  box-shadow: 4px 4px 0 #3b82f6;
-}
-
-.card-title {
-  font-weight: 700;
-  font-size: 1.1rem;
-  margin-bottom: 1rem;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-/* Buttons */
-.button-grid {
-  display: grid;
-  gap: 0.75rem;
-}
-
-.button-grid.two-col {
-  grid-template-columns: 1fr 1fr;
-}
-
-button {
-  background: #fff;
-  color: #000;
-  border: 3px solid #000;
-  font-weight: 600;
-  padding: 1rem 1.25rem;
-  cursor: pointer;
-  box-shadow: 4px 4px 0 #000;
-  transition: transform 0.1s ease;
-  text-align: left;
-}
-
-button:disabled {
-  opacity: 0.5;
-  cursor: wait;
-  transform: none;
-}
-
-button:hover:enabled {
-  transform: translate(-3px, -3px);
-}
-
-button.primary {
-  background: #3b82f6;
-  color: #fff;
-}
-
-button.danger {
-  background: #ef4444;
-  color: #fff;
-}
-
-button.secondary {
-  background: #fbbf24;
-  color: #000;
-}
-
-/* Metrics */
-.metrics-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 1rem;
-}
-
-.metric-card {
-  background: #000;
-  border: 2px solid #3b82f6;
-  padding: 1rem;
-  box-shadow: 3px 3px 0 #3b82f6;
-}
-
-.metric-label {
-  font-size: 0.75rem;
-  color: #999;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.metric-value {
-  font-size: 1.4rem;
-  font-weight: 700;
-  color: #3b82f6;
-}
-
-/* Status Display */
-.status-display {
-  margin-top: 1.5rem;
-  padding: 0.75rem 1rem;
-  background: #000;
-  border: 2px solid #3b82f6;
-  font-family: 'Courier New', monospace;
-  white-space: pre-wrap;
-  max-height: 40vh;
-  overflow-y: auto;
-}
-
-.status-display.success { border-color: #22c55e; }
-.status-display.error { border-color: #ef4444; }
-
-/* Stays in view, so the result shows wherever the visitor clicks. */
-#status {
-  position: sticky;
-  bottom: 0;
-  z-index: 5;
-}
-
-/* ===================== */
-/* LOGS (WITH ANIMATION) */
-/* ===================== */
-
-.logs-container {
-  background: #1a1a1a;
-  border: 3px solid #000;
-  margin-top: 2rem;
-  box-shadow: 4px 4px 0 #3b82f6;
-}
-
-.logs-header {
-  padding: 0.75rem 1.5rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  border-bottom: 2px solid #3b82f6;
-  cursor: pointer;
-}
-
-.logs-title {
-  font-weight: 700;
-}
-
-.logs-content {
-  padding: 1rem 1.5rem;
-  font-family: 'Courier New', monospace;
-  font-size: 0.85rem;
-
-  overflow-y: auto;
-  max-height: 600px;
-  opacity: 1;
-  transition: max-height 0.35s ease, opacity 0.25s ease;
-}
-
-.logs-container.minimized .logs-content {
-  max-height: 0;
-  opacity: 0;
-}
-
-.logs-container.expanded .logs-content {
-  max-height: 600px;
-  opacity: 1;
-}
-
-.log-entry {
-  background: #000;
-  padding: 0.5rem;
-  margin-bottom: 0.25rem;
-  border-left: 4px solid #3b82f6;
-  white-space: pre-wrap;
-}
-
-.log-entry.success { border-left-color: #22c55e; }
-.log-entry.error { border-left-color: #ef4444; }
-
-.minimize-btn {
-  background: none;
-  border: none;
-  color: #fff;
-  cursor: pointer;
-  font-size: 1.2rem;
-}
-
-.guide-card ul {
-  padding-left: 1.2rem;
-}
-
-.guide-card h3 {
-  margin-top: 2rem;
-}
-.grafana-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.grafana-link {
-  display: inline-block;
-  background: #fff;
-  color: #000;
-  border: 3px solid #000;
-  padding: 0.9rem 1.2rem;
-  font-weight: 600;
-  text-decoration: none;
-  box-shadow: 4px 4px 0 #000;
-  transition: transform 0.1s ease;
-}
-
-.grafana-link:hover {
-  transform: translate(-3px, -3px);
-}
-
-:focus-visible {
-  outline: 3px solid #fbbf24;
-  outline-offset: 3px;
-}
-
-@media (max-width: 768px) {
-  .navbar { flex-wrap: wrap; gap: 0.75rem 1.5rem; padding: 0.75rem 1rem; position: static; }
-  .navbar-brand { font-size: 1.25rem; }
-  .navbar-credit { flex-wrap: wrap; gap: 0.6rem; }
-  .container { padding: 1rem; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
-}
-</style>
-
-</head>
-<body>
-
-<div class="navbar">
-  <div class="navbar-brand">API Gateway Project</div>
-  <div class="navbar-links">
-    <a href="/about" class="nav-link">About</a>
-    <a href="/demo" class="nav-link active">Test</a>
-  </div>
-  <div class="navbar-credit">
-    Engineered by <span>Chitransh</span>
-    <a href="https://github.com/CSroseX/Centralized-API-Orchestration-Engine" target="_blank" class="social-link">GitHub</a>
-    <a href="https://www.linkedin.com/in/chitranshatlkdin/" target="_blank" class="social-link">LinkedIn</a>
-  </div>
-</div>
-
-<div class="container">
-        <div class="layout-columns">
-            <!-- LEFT COLUMN: Load Generation, Chaos, Attack, Control -->
-            <div class="left-column">
-                <div class="card">
-                    <div class="card-title">
-                        <span class="icon">📊</span>
-                        Load Generation
-                    </div>
-                    <div class="button-grid two-col">
-                        <button class="secondary load" onclick="loadTest(10, 10)">
-                            <span>⚡</span>
-                            10 req/sec (10s)
-                        </button>
-                        <button class="secondary load" onclick="loadTest(50, 5)">
-                            <span>🚀</span>
-                            50 req/sec (5s)
-                        </button>
-                    </div>
-                </div>
-
-                <div class="card">
-                    <div class="card-title">
-                        <span class="icon">⚡</span>
-                        Chaos Injection <span style="font-size: 0.75rem; color: #9ca3af;">(lasts 20s, then a 10s pause)</span>
-                    </div>
-                    <div class="button-grid">
-                        <button class="danger" onclick="injectBackendFailure()">
-                            <span>💥</span>
-                            Backend Failure (100% errors)
-                        </button>
-                        <button class="danger" onclick="injectLatency()">
-                            <span>🐌</span>
-                            2-Second Latency
-                        </button>
-                        <button class="danger" onclick="injectDropRate()">
-                            <span>🚫</span>
-                            Drop 30% Requests
-                        </button>
-                        <button class="danger" onclick="injectCombined()">
-                            <span>🌪️</span>
-                            Combined Chaos
-                        </button>
-                    </div>
-                </div>
-
-                <div class="card">
-                    <div class="card-title">
-                        <span class="icon">🔓</span>
-                        Attack Scenarios
-                    </div>
-                    <div class="button-grid">
-                        <button class="load" onclick="invalidKeyAttack()">
-                            <span>🔑</span>
-                            Invalid API Key Storm
-                        </button>
-                        <button class="load" onclick="loadTest(100, 2)">
-                            <span>⚡</span>
-                            Rate Limit Burst Test
-                        </button>
-                    </div>
-                </div>
-
-                <div class="card">
-                    <div class="card-title">
-                        <span class="icon">✅</span>
-                        System Control
-                    </div>
-                    <div class="button-grid two-col">
-                        <button class="primary" onclick="checkStatus()">
-                            <span>📋</span>
-                            Check Status
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- RIGHT COLUMN: Live Metrics, Getting Started Guide -->
-            <div class="right-column">
-                <div class="card">
-                    <div class="card-title">
-                        <span class="icon">📈</span>
-                        Live Metrics
-                    </div>
-                    <div class="metrics-grid">
-                        <div class="metric-card">
-                            <div class="metric-label">System Status</div>
-                            <div class="metric-value" id="status-val">Loading...</div>
-                        </div>
-                        <div class="metric-card">
-                            <div class="metric-label">Total Requests</div>
-                            <div class="metric-value" id="total-req">--</div>
-                        </div>
-                        <div class="metric-card">
-                            <div class="metric-label">Dropped Requests</div>
-                            <div class="metric-value" id="dropped-req">--</div>
-                        </div>
-                        <div class="metric-card">
-                            <div class="metric-label">Failed Requests</div>
-                            <div class="metric-value" id="failed-req">--</div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="card guide-card">
-                    <div class="card-title">
-                        <span class="icon">📖</span>
-                        Getting Started Guide
-                    </div>
-                    
-                    <h3>What is this?</h3>
-                    <ul>
-                        <li>A chaos engineering dashboard for testing API Gateway resilience</li>
-                        <li>Inject failures, monitor metrics, and observe system behavior in real-time</li>
-                    </ul>
-
-                    <h3>How to use</h3>
-                    <ul>
-                        <li><strong>Load Generation:</strong> Send test traffic to your API</li>
-                        <li><strong>Chaos Injection:</strong> Simulate failures (ends by itself after 20 seconds)</li>
-                        <li><strong>Attack Scenarios:</strong> Test security and rate limiting</li>
-                    </ul>
-
-                    <h3>Key Features</h3>
-                    <ul>
-                        <li>Live metrics update every 2 seconds</li>
-                        <li>A log of your actions is at the bottom</li>
-                        <li>Chaos ends by itself after 20 seconds, then needs a 10 second pause</li>
-                    </ul>
-
-                    <h3>Important Notes</h3>
-                    <ul>
-                        <li>Service may sleep after inactivity (Render free tier)</li>
-                        <li>First request after sleep takes 30-60 seconds</li>
-                        <li>Rate limit: 100 requests per minute per tenant by default</li>
-                        <li>Check bottom logs for real-time activity</li>
-                    </ul>
-                </div>
-
-                <div class="card grafana-card">
-                    <div class="card-title">Hosted Grafana dashboard</div>
-                    <p>Free tier: it can take a minute to wake up, and shows "No data" while metrics collection is paused.</p>
-                    <a
-                        href="https://csrosex.grafana.net/public-dashboards/3c2996c1426f4726bbd53f729b5c2a2c"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="grafana-link"
-                    >
-                        Open Grafana Dashboard
-                    </a>
-                </div>
-            </div>
-        </div>
-
-        <!-- FULL WIDTH: Status Display -->
-        <div id="status" role="status"><div class="status-display"><div id="message">Results appear here. Press a button to start.</div><div id="progress"></div></div></div>
-
-        <div class="logs-container expanded" id="logsContainer">
-            <div class="logs-header" onclick="toggleLogs()">
-                <div class="logs-title">
-                    <span>📝</span>
-                    Activity Logs
-                </div>
-                <button class="minimize-btn" aria-label="Show or hide the logs" onclick="event.stopPropagation(); toggleLogs()">−</button>
-            </div>
-            <div class="logs-content" id="logsContent"></div>
-        </div>
-    </div>
-
-<script>
-        const API_URL = window.location.origin;
-        const VALID_KEY = "sk_test_123";
-        const CHAOS_SECONDS = 20; // the most a visitor may ask for
-        let logs = [];
-
-        function addLog(message, type = "info") {
-            const timestamp = new Date().toLocaleTimeString();
-            logs.push({ time: timestamp, message, type });
-            if (logs.length > 100) logs.shift();
-            updateLogsDisplay();
-        }
-
-        function updateLogsDisplay() {
-            const container = document.getElementById("logsContent");
-            container.replaceChildren(...logs.map(log => {
-                const entry = document.createElement("div");
-                entry.className = "log-entry " + log.type;
-                entry.textContent = log.time + " " + log.message;
-                return entry;
-            }));
-            container.scrollTop = container.scrollHeight;
-        }
-
-        function toggleLogs() {
-            const container = document.getElementById("logsContainer");
-            container.classList.toggle("minimized");
-            container.classList.toggle("expanded");
-            const btn = container.querySelector(".minimize-btn");
-            btn.textContent = container.classList.contains("minimized") ? "□" : "−";
-        }
-
-        function showStatus(message, type = "info") {
-            const display = document.querySelector("#status .status-display");
-            document.getElementById("message").textContent = message;
-            display.className = 'status-display ' + type;
-            addLog(message, type);
-        }
-
-        // Returns { status, data }. Status is 0 when the gateway cannot be reached.
-        async function apiCall(endpoint, method = "GET", body = null, headers = {}, silent = false) {
-            let result;
-            try {
-                const res = await fetch(API_URL + endpoint, {
-                    method,
-                    cache: "no-store", // otherwise Chrome sends identical requests one at a time
-                    headers: { "Content-Type": "application/json", ...headers },
-                    body: body ? JSON.stringify(body) : undefined
-                });
-                const text = await res.text();
-                let data = null;
-                try { data = JSON.parse(text); } catch { data = { message: text }; }
-                result = { status: res.status, data };
-            } catch (err) {
-                result = { status: 0, data: { message: "Gateway not reachable: " + err.message } };
-            }
-            if (!silent) {
-                const ok = result.status >= 200 && result.status < 300;
-                addLog(method + " " + endpoint + " → " + (result.status || "no answer"), ok ? "success" : "error");
-            }
-            return result;
-        }
-
-        const NAMES = {
-            invalid_api_key: "invalid key",
-            rate_limited: "rate limited",
-            chaos_failure: "failed by chaos",
-            chaos_drop: "dropped by chaos",
-            service_unavailable: "Redis is down, so the gateway blocks requests",
-            backend_timeout: "backend too slow",
-            backend_unavailable: "backend not reachable"
-        };
-
-        // Sends requests at a steady rate and reports how many got each status.
-        async function sendRequests(rps, seconds, keyFor) {
-            const total = rps * seconds;
-            const counts = {};
-            let answered = 0;
-            const progress = document.getElementById("progress");
-            const buttons = document.querySelectorAll("button.load");
-            buttons.forEach(button => { button.disabled = true; }); // one run at a time
-            showStatus("Sending " + total + " requests over " + seconds + "s...", "info");
-            const calls = [];
-            for (let i = 0; i < total; i++) {
-                calls.push(new Promise(resolve => setTimeout(resolve, i * 1000 / rps))
-                    .then(() => apiCall("/users", "GET", null, { "X-API-Key": keyFor(i) }, true))
-                    .then(res => {
-                        const result = res.status === 200 ? "200 ok"
-                            : res.status === 0 ? "no answer from the gateway"
-                            : res.status + " " + (NAMES[res.data?.error] || res.data?.error || "error");
-                        counts[result] = (counts[result] || 0) + 1;
-                        progress.textContent = ++answered + " of " + total + " answered";
-                    }));
-            }
-            await Promise.all(calls);
-            buttons.forEach(button => { button.disabled = false; });
-            progress.textContent = "";
-            showStatus("Sent " + total + " requests:\n" + Object.entries(counts)
-                .map(([result, n]) => "  " + n + " × " + result).join("\n"), "success");
-        }
-
-        const loadTest = (rps, seconds) => sendRequests(rps, seconds, () => VALID_KEY);
-        const invalidKeyAttack = () => sendRequests(25, 2, i => "invalid_key_" + i);
-
-        async function startChaos(description, config) {
-            const res = await apiCall("/admin/chaos", "POST", { ...config, duration_sec: CHAOS_SECONDS });
-            if (res.status === 200) {
-                showStatus(description + " for " + CHAOS_SECONDS + "s. It ends by itself.", "error");
-            } else {
-                showStatus("Chaos not started: " + res.data.message, "error");
-            }
-            refreshMetrics();
-        }
-
-        const injectBackendFailure = () => startChaos("Backend failure: every request gets a 503", { fail_backend: true });
-        const injectLatency = () => startChaos("2 seconds added to every request", { slow_ms: 2000 });
-        const injectDropRate = () => startChaos("30% of requests dropped", { drop_percent: 30 });
-        const injectCombined = () => startChaos("1 second added and 20% of requests dropped", { slow_ms: 1000, drop_percent: 20 });
-
-        async function checkStatus() {
-            const { status, data } = await apiCall("/admin/chaos/status");
-            if (status !== 200) {
-                showStatus("Chaos status not available: " + data.message, "error");
-                return;
-            }
-            showStatus([
-                data.enabled
-                    ? "Chaos is ON, " + data.remaining_sec + "s left: " + data.error_percent + "% failures, "
-                        + data.drop_percent + "% drops, " + data.delay_ms + " ms added"
-                    : "Chaos is OFF",
-                "Since the gateway started: " + data.stats.total_requests + " requests, "
-                    + data.stats.dropped_requests + " dropped, " + data.stats.failed_requests + " failed, "
-                    + data.stats.delayed_requests + " delayed"
-            ].join("\n"), "info");
-        }
-
-        async function refreshMetrics() {
-            const { status, data } = await apiCall("/admin/chaos/status", "GET", null, {}, true);
-            const show = (id, value) => { document.getElementById(id).textContent = value; };
-            if (status !== 200) {
-                show("status-val", "UNAVAILABLE");
-                return;
-            }
-            show("status-val", data.enabled ? "CHAOS (" + data.remaining_sec + "s)" : "NORMAL");
-            show("total-req", data.stats.total_requests);
-            show("dropped-req", data.stats.dropped_requests);
-            show("failed-req", data.stats.failed_requests);
-        }
-
-        refreshMetrics();
-        setInterval(() => { if (!document.hidden) refreshMetrics(); }, 2000);
-        document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshMetrics(); });
-        addLog("Dashboard initialized - ready for chaos engineering", "success");
-    </script>
+addEventListener("load", () => refreshFault().then(runFromLink));
+addEventListener("hashchange", runFromLink);
+setInterval(() => { if (!document.hidden) tick(); }, 250);
+setInterval(() => { if (!document.hidden) refreshFault(); }, 2000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshFault(); });
+</script>
 </body>
 </html>

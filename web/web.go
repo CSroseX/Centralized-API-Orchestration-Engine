@@ -6,11 +6,17 @@ import (
 	"net/http"
 )
 
+//go:embed home.html
+var homeHTML []byte
+
 //go:embed demo.html
 var demoHTML []byte
 
 //go:embed about.html
 var aboutHTML []byte
+
+// Home serves the page that introduces the project.
+func Home(w http.ResponseWriter, _ *http.Request) { servePage(w, homeHTML) }
 
 // Demo serves the interactive demo page.
 func Demo(w http.ResponseWriter, _ *http.Request) { servePage(w, demoHTML) }
