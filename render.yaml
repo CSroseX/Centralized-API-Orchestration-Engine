@@ -1,20 +1,18 @@
 services:
   - type: web
     name: api-gateway
-    env: docker
+    runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
-    envVars:
-      - key: REDIS_URL
-        value: redis://localhost:6379
-      - key: USER_SERVICE_URL
-        value: http://localhost:9001
-      - key: ORDER_SERVICE_URL
-        value: http://localhost:9002
-      - key: PORT
-        value: 8080
-      - key: METRICS_USERNAME
-        value: grafana
-      - key: METRICS_PASSWORD
-        sync: false # secret: set it in the Render dashboard, never here
     healthCheckPath: /health
+    envVars:
+      # Demo tenants, built-in mock backends and short public chaos bursts.
+      - key: DEMO_MODE
+        value: "true"
+      # "sync: false" values are set in the Render dashboard, never here.
+      - key: REDIS_URL
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: METRICS_PASSWORD
+        sync: false

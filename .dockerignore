@@ -1,7 +1,13 @@
 .git
-*.md
-.gitignore
+.github
+.vscode
+.env
+**/*.md
+**/*.log
 Dockerfile
 docker-compose.yml
-.vscode
-*.log
+assets
+deploy
+reports
+scratch
+local_benchmark_results.json

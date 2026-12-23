@@ -34,3 +34,6 @@ CLAUDE.md
 # Local experiments and benchmark output
 /scratch/
 /local_benchmark_results.json
+
+# Local settings
+.env

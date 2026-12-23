@@ -1,53 +1,41 @@
+// Package decisionlog records why the gateway allowed, blocked or changed a request.
 package decisionlog
 
 import (
-	"encoding/json"
-	"log"
+	"log/slog"
 	"net/http"
-	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/reqinfo"
 )
 
-// DecisionType represents types of decisions made by the gateway
+// DecisionType is the kind of decision.
 type DecisionType string
 
 const (
 	DecisionAllow DecisionType = "ALLOW"
 	DecisionBlock DecisionType = "BLOCK"
-	DecisionRoute DecisionType = "ROUTE"
 	DecisionChaos DecisionType = "CHAOS"
 )
 
-// DecisionLog represents a structured log for intelligent decisions
-type DecisionLog struct {
-	Timestamp   time.Time           `json:"timestamp"`
-	Decision    DecisionType        `json:"decision"`
-	Reason      string              `json:"reason"`
-	Tenant      string              `json:"tenant,omitempty"`
-	Route       string              `json:"route,omitempty"`
-	Target      string              `json:"target,omitempty"`
-	Method      string              `json:"method,omitempty"`
-	RequestID   string              `json:"request_id,omitempty"`
-	ExtraFields map[string]any      `json:"extra,omitempty"`
-}
-
-// LogDecision prints a decision log in structured JSON format
+// LogDecision writes one structured log line and adds an event to the trace. The tenant and request ID come
+// from the gateway's own request info, never from client headers.
 func LogDecision(r *http.Request, decision DecisionType, reason string, extra map[string]any) {
-	dl := DecisionLog{
-		Timestamp:   time.Now(),
-		Decision:    decision,
-		Reason:      reason,
-		Method:      r.Method,
-		Route:       r.URL.Path,
-		RequestID:   r.Header.Get("X-Request-ID"),
-		Tenant:      r.Header.Get("X-Tenant-ID"),
-		ExtraFields: extra,
+	info := reqinfo.From(r.Context())
+	attrs := []any{
+		"decision", decision,
+		"reason", reason,
+		"tenant", info.TenantID,
+		"route", info.Route,
+		"method", r.Method,
+		"request_id", info.ID,
 	}
-
-	data, err := json.Marshal(dl)
-	if err != nil {
-		log.Printf("[DECISION LOG ERROR] failed to marshal: %v", err)
-		return
+	for name, value := range extra {
+		attrs = append(attrs, name, value)
 	}
-
-	log.Println(string(data))
+	slog.Info("decision", attrs...)
+	trace.SpanFromContext(r.Context()).AddEvent(reason,
+		trace.WithAttributes(attribute.String("decision", string(decision))))
 }

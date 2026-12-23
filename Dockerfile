@@ -1,27 +1,18 @@
-# Multi-stage build for optimized image
-FROM golang:1.25.5-alpine AS builder
-
-WORKDIR /app
-
-# Copy go mod files
+FROM golang:1.27.5-alpine AS builder
+WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-
-# Copy source code
 COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/gateway ./cmd/mock-backend
 
-# Build only the gateway binary (Option 1: single container)
-RUN CGO_ENABLED=0 GOOS=linux go build -o gateway ./cmd/gateway/main.go
+# Runs as an unprivileged user and contains no shell.
+FROM gcr.io/distroless/static-debian12:nonroot AS mock-backend
+COPY --from=builder /out/mock-backend /mock-backend
+ENTRYPOINT ["/mock-backend"]
 
-# Final stage
-FROM alpine:latest
-
-WORKDIR /root/
-
-# Copy binaries from builder
-COPY --from=builder /app/gateway .
-
-EXPOSE 8080 9001 9002
-
-# Default command (can be overridden)
-CMD ["./gateway"]
+# The last stage is what a plain "docker build ." produces.
+FROM gcr.io/distroless/static-debian12:nonroot AS gateway
+COPY --from=builder /out/gateway /gateway
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=3s CMD ["/gateway", "healthcheck"]
+ENTRYPOINT ["/gateway"]

@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>API Gateway Architecture - Interactive Visualization</title>
+
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23000'/><path d='M4 16h24M19 7l9 9-9 9' stroke='%233b82f6' stroke-width='4' fill='none'/></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: 'Space Grotesk', sans-serif;
+  background: #111;
+  color: #f5f5f5;
+  min-height: 100vh;
+}
+
+/* Navbar */
+.navbar {
+  background: #000;
+  padding: 1rem 2rem;
+  border-bottom: 3px solid #3b82f6;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  box-shadow: 4px 4px 0 #3b82f6;
+}
+
+.navbar-brand {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: #fff;
+}
+
+.navbar-links {
+  display: flex;
+  gap: 2rem;
+}
+
+.nav-link {
+  color: #ccc;
+  text-decoration: none;
+  font-weight: 500;
+  border-bottom: 2px solid transparent;
+}
+
+.nav-link:hover {
+  color: #fff;
+  border-bottom: 2px solid #3b82f6;
+}
+
+.nav-link.active {
+  color: #3b82f6;
+  border-bottom: 2px solid #3b82f6;
+}
+
+.navbar-credit {
+  font-size: 0.875rem;
+  color: #aaa;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.navbar-credit span {
+  color: #3b82f6;
+  font-weight: 600;
+}
+
+.social-link {
+  color: #aaa;
+  text-decoration: none;
+  border: 2px solid #3b82f6;
+  padding: 0.25rem 0.75rem;
+  box-shadow: 3px 3px 0 #3b82f6;
+}
+
+.social-link:hover {
+  background: #3b82f6;
+  color: #000;
+}
+
+/* Header */
+.header {
+  text-align: center;
+  padding: 2rem;
+  border-bottom: 3px solid #000;
+  box-shadow: 4px 4px 0 #3b82f6;
+  background: #1a1a1a;
+}
+
+.header h1 {
+  font-size: 2.2rem;
+  font-weight: 700;
+  color: #fff;
+}
+
+.header p {
+  color: #999;
+  margin-top: 0.5rem;
+}
+
+/* Container */
+.container {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 2rem;
+}
+
+/* Tabs */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 2rem;
+  align-items: center;
+}
+
+.tab {
+  font-family: inherit;
+  font-size: 1rem;
+  text-align: left;
+  background: #fff;
+  color: #000;
+  border: 3px solid #000;
+  font-weight: 600;
+  padding: 1rem 1.5rem;
+  cursor: pointer;
+  box-shadow: 4px 4px 0 #000;
+  transition: transform 0.1s ease;
+}
+
+.tab:hover {
+  transform: translate(-3px, -3px);
+}
+
+.tab.active {
+  background: #3b82f6;
+  color: #fff;
+  border-color: #3b82f6;
+  box-shadow: 4px 4px 0 #000;
+}
+
+/* Content */
+.content {
+  display: none;
+}
+
+.content.active {
+  display: block;
+}
+
+/* Layers */
+.flow-diagram {
+  background: #1a1a1a;
+  border: 3px solid #000;
+  padding: 2rem;
+  box-shadow: 4px 4px 0 #3b82f6;
+}
+
+.layer {
+  border: 3px solid #000;
+  background: #fff;
+  color: #000;
+  padding: 1.5rem;
+  margin: 1.5rem 0;
+  box-shadow: 4px 4px 0 #000;
+}
+
+.layer.global { border-color: #3b82f6; }
+.layer.endpoint { border-color: #fbbf24; }
+.layer.danger { border-color: #ef4444; }
+
+.layer-title {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin-bottom: 1rem;
+}
+
+.middleware-item {
+  background: #f5f5f5;
+  padding: 1rem;
+  border-left: 6px solid #3b82f6;
+  margin-bottom: 0.75rem;
+  box-shadow: 3px 3px 0 #000;
+}
+
+.middleware-name {
+  font-weight: 700;
+}
+
+.middleware-desc {
+  font-size: 0.875rem;
+  color: #333;
+}
+
+/* Arrows */
+.arrow {
+  text-align: center;
+  font-size: 1.8rem;
+  margin: 0.75rem 0;
+  color: #3b82f6;
+}
+
+/* Cards */
+.card {
+  background: #1a1a1a;
+  border: 3px solid #000;
+  padding: 1.5rem;
+  box-shadow: 4px 4px 0 #3b82f6;
+}
+
+.card h3 {
+  font-size: 1.1rem;
+  color: #3b82f6;
+  margin-bottom: 0.75rem;
+}
+
+.card ul {
+  list-style: none;
+}
+
+.card li {
+  padding: 0.4rem 0;
+  border-bottom: 2px solid #000;
+}
+
+.card li:last-child {
+  border-bottom: none;
+}
+
+/* Tables */
+.decision-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  color: #000;
+  box-shadow: 4px 4px 0 #000;
+}
+
+.decision-table th,
+.decision-table td {
+  padding: 0.75rem 1rem;
+  border: 2px solid #000;
+}
+
+.decision-table th {
+  background: #3b82f6;
+  color: #fff;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  border: 2px solid #000;
+  box-shadow: 2px 2px 0 #000;
+  margin-right: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.badge.chosen { background: #3b82f6; color: #fff; }
+.badge.rejected { background: #ef4444; color: #fff; }
+
+/* Code block */
+.code-block {
+  background: #000;
+  color: #3b82f6;
+  padding: 1rem;
+  border-left: 6px solid #3b82f6;
+  font-family: monospace;
+  font-size: 0.85rem;
+  margin: 1rem 0;
+}
+
+/* Timeline */
+.timeline {
+  border-left: 4px solid #3b82f6;
+  padding-left: 1.5rem;
+}
+
+.timeline-item {
+  background: #fff;
+  color: #000;
+  border: 3px solid #000;
+  margin-bottom: 1rem;
+  padding: 1rem;
+  box-shadow: 3px 3px 0 #000;
+}
+
+.step-num {
+  display: inline-block;
+  background: #3b82f6;
+  color: #fff;
+  font-weight: 700;
+  border: 2px solid #000;
+  width: 2rem;
+  height: 2rem;
+  text-align: center;
+  line-height: 1.8rem;
+  margin-right: 0.5rem;
+}
+
+/* Grid */
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+}
+
+@media (max-width: 768px) {
+  .grid-2 { grid-template-columns: 1fr; }
+  .tabs { flex-direction: column; }
+}
+
+/* Metrics */
+.metric-value {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: #3b82f6;
+}
+:focus-visible {
+  outline: 3px solid #fbbf24;
+  outline-offset: 3px;
+}
+
+@media (max-width: 768px) {
+  .navbar { flex-wrap: wrap; gap: 0.75rem 1.5rem; padding: 0.75rem 1rem; position: static; }
+  .navbar-brand { font-size: 1.25rem; }
+  .navbar-credit { flex-wrap: wrap; gap: 0.6rem; }
+  .container { padding: 1rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+
+@media (max-width: 768px) {
+  .flow-diagram, .layer { padding: 1rem; }
+  .code-block { overflow-wrap: anywhere; }
+  /* One block per decision instead of four squeezed columns. */
+  .decision-table thead { display: none; }
+  .decision-table tr { display: block; border: 2px solid #000; border-bottom-width: 6px; }
+  .decision-table td { display: block; border: none; padding: 0.4rem 1rem; }
+  .decision-table td:first-child { font-weight: 700; background: #3b82f6; color: #fff; }
+  .decision-table td:nth-child(3)::before { content: "Instead of: "; font-weight: 600; }
+  .decision-table td:nth-child(4)::before { content: "Why: "; font-weight: 600; }
+}
+</style>
+</head>
+<body>
+
+<div class="navbar">
+  <div class="navbar-brand">API Gateway Project</div>
+  <div class="navbar-links">
+    <a href="/about" class="nav-link active">About</a>
+    <a href="/demo" class="nav-link">Test</a>
+  </div>
+  <div class="navbar-credit">
+    Engineered by <span>Chitransh</span>
+    <a href="https://github.com/CSroseX" target="_blank" class="social-link">GitHub</a>
+    <a href="https://www.linkedin.com/in/chitranshatlkdin/" target="_blank" class="social-link">LinkedIn</a>
+  </div>
+</div>
+
+<div class="header">
+  <h1>API Gateway Architecture</h1>
+  <p>How a request moves through the gateway</p>
+</div>
+
+<div class="container">
+        <div class="tabs">
+            <button class="tab active" aria-pressed="true" onclick="showTab(this, 'overview')">System Overview</button>
+            <button class="tab" aria-pressed="false" onclick="showTab(this, 'flow')">Request Flow</button>
+            <button class="tab" aria-pressed="false" onclick="showTab(this, 'decisions')">Design Decisions</button>
+            <button class="tab" aria-pressed="false" onclick="showTab(this, 'data')">Data Storage</button>
+        </div>
+
+        <div id="overview" class="content active">
+            <div class="flow-diagram">
+                <h2 style="margin-bottom: 2rem;">Architecture Layers</h2>
+
+                <div class="layer global">
+                    <div class="layer-title">Client</div>
+                    <div class="layer-content">
+                        <div class="middleware-item">
+                            <div class="middleware-name">Any HTTP client</div>
+                            <div class="middleware-desc">Sends its API key in the X-API-Key header</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="arrow">↓</div>
+
+                <div class="layer global">
+                    <div class="layer-title">Around every request</div>
+                    <div class="layer-content">
+                        <div class="middleware-item">
+                            <div class="middleware-name">1. Observe</div>
+                            <div class="middleware-desc">Creates the request ID, then records the access log, metrics and usage when the request ends</div>
+                        </div>
+                        <div class="middleware-item">
+                            <div class="middleware-name">2. Trace</div>
+                            <div class="middleware-desc">OpenTelemetry span, exported over OTLP when an endpoint is configured</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="arrow">↓</div>
+
+                <div class="layer endpoint">
+                    <div class="layer-title">Router</div>
+                    <div class="layer-content">
+                        <div class="middleware-item">
+                            <div class="middleware-name">Exact route matching</div>
+                            <div class="middleware-desc">/users and /orders go to backends, /admin/* to the admin API. Anything else is a 404</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="arrow">↓</div>
+
+                <div class="layer endpoint">
+                    <div class="layer-title">Backend routes only</div>
+                    <div class="layer-content">
+                        <div class="middleware-item">
+                            <div class="middleware-name">1. API key check</div>
+                            <div class="middleware-desc">Finds the tenant, or answers 401</div>
+                        </div>
+                        <div class="middleware-item">
+                            <div class="middleware-name">2. Chaos</div>
+                            <div class="middleware-desc">When switched on: adds delay, fails (503) or drops (504) requests</div>
+                        </div>
+                        <div class="middleware-item">
+                            <div class="middleware-name">3. Rate limiter</div>
+                            <div class="middleware-desc">Token bucket in Redis, 100 requests per minute per tenant by default. Answers 429 when empty and 503 when Redis is down</div>
+                        </div>
+                        <div class="middleware-item">
+                            <div class="middleware-name">4. Reverse proxy</div>
+                            <div class="middleware-desc">Forwards the request with the tenant and request ID, but without the API key. Slow backends give 504, unreachable ones 502</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="arrow">↓</div>
+
+                <div class="layer global">
+                    <div class="layer-title">Backends</div>
+                    <div class="layer-content">
+                        <div class="middleware-item">
+                            <div class="middleware-name">User and order services</div>
+                            <div class="middleware-desc">Mock services in this demo</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="flow" class="content">
+            <h2 style="margin-bottom: 2rem;">Request Lifecycle: GET /users</h2>
+
+            <div class="timeline">
+                <div class="timeline-item">
+                    <div class="middleware-name"><span class="step-num">1</span>Request arrives</div>
+                    <div class="middleware-desc">GET /users with X-API-Key: sk_test_123</div>
+                </div>
+                <div class="timeline-item">
+                    <div class="middleware-name"><span class="step-num">2</span>Request ID</div>
+                    <div class="middleware-desc">Kept from the client if valid, otherwise created. Returned as X-Request-ID</div>
+                </div>
+                <div class="timeline-item">
+                    <div class="middleware-name"><span class="step-num">3</span>Route match</div>
+                    <div class="middleware-desc">/users</div>
+                </div>
+                <div class="timeline-item">
+                    <div class="middleware-name"><span class="step-num">4</span>API key check</div>
+                    <div class="middleware-desc">The key belongs to tenantA</div>
+                </div>
+                <div class="timeline-item">
+                    <div class="middleware-name"><span class="step-num">5</span>Chaos check</div>
+                    <div class="middleware-desc">Off, so nothing happens</div>
+                </div>
+                <div class="timeline-item">
+                    <div class="middleware-name"><span class="step-num">6</span>Rate limit</div>
+                    <div class="middleware-desc">One token is taken from the tenant's bucket, in one atomic Redis script</div>
+                    <div class="code-block">X-RateLimit-Limit: 100<br>X-RateLimit-Remaining: 99<br>X-RateLimit-Reset: 1</div>
+                </div>
+                <div class="timeline-item">
+                    <div class="middleware-name"><span class="step-num">7</span>Backend</div>
+                    <div class="middleware-desc">The request is forwarded and the answer streamed back</div>
+                    <div class="code-block">{"service":"users","status":"ok"}</div>
+                </div>
+                <div class="timeline-item">
+                    <div class="middleware-name"><span class="step-num">8</span>Where it went</div>
+                    <div class="middleware-desc">Every response lists the steps it passed, with durations in milliseconds</div>
+                    <div class="code-block">Server-Timing: gw-auth;desc="ok";dur=0.003, gw-chaos;desc="off";dur=0.000, gw-ratelimit;desc="ok";dur=2.069, gw-backend;desc="ok";dur=0.862</div>
+                </div>
+                <div class="timeline-item">
+                    <div class="middleware-name"><span class="step-num">9</span>Afterwards</div>
+                    <div class="middleware-desc">Log line and metrics are recorded. Usage totals are written to Redis in the background</div>
+                </div>
+            </div>
+        </div>
+
+        <div id="decisions" class="content">
+            <h2 style="margin-bottom: 2rem;">Design Decisions</h2>
+
+            <table class="decision-table">
+                <thead>
+                    <tr>
+                        <th>Decision</th>
+                        <th>Chosen</th>
+                        <th>Alternatives</th>
+                        <th>Why</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Rate limiting</td>
+                        <td><span class="badge chosen">✓</span>Token bucket in Redis</td>
+                        <td>Fixed window, in-memory</td>
+                        <td>No double burst at window edges, and all gateway instances share one limit</td>
+                    </tr>
+                    <tr>
+                        <td>Redis is down</td>
+                        <td><span class="badge chosen">✓</span>Block with a fast 503</td>
+                        <td>Let requests through</td>
+                        <td>Limits are never silently off, and callers are not blamed with a 429</td>
+                    </tr>
+                    <tr>
+                        <td>Chaos position</td>
+                        <td><span class="badge chosen">✓</span>After the key check, before the limiter</td>
+                        <td>Before everything</td>
+                        <td>Strangers cannot hold connections, and stats count every accepted caller</td>
+                    </tr>
+                    <tr>
+                        <td>Usage totals</td>
+                        <td><span class="badge chosen">✓</span>Background batches to Redis</td>
+                        <td>Write during the request</td>
+                        <td>A slow Redis does not slow requests twice. The cost: a crash can lose the last few events</td>
+                    </tr>
+                    <tr>
+                        <td>Authentication</td>
+                        <td><span class="badge chosen">✓</span>API keys, stored as SHA-256</td>
+                        <td>JWT, OAuth, mTLS</td>
+                        <td>Simple to try with curl</td>
+                    </tr>
+                    <tr>
+                        <td>Metrics</td>
+                        <td><span class="badge chosen">✓</span>One Prometheus registry</td>
+                        <td>Separate counters for JSON</td>
+                        <td>Both formats always agree, and reading is safe during traffic</td>
+                    </tr>
+                    <tr>
+                        <td>Metric labels</td>
+                        <td><span class="badge chosen">✓</span>Route names</td>
+                        <td>Raw URL paths</td>
+                        <td>Memory stays bounded whatever paths are requested</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div id="data" class="content">
+            <h2 style="margin-bottom: 2rem;">Data Storage</h2>
+
+            <div class="grid-2">
+                <div class="card">
+                    <h3>Redis (shared, survives restarts)</h3>
+                    <div class="code-block">
+ratelimit:bucket:tenantA<br>
+Hash: tokens, updated<br>
+Expires 1 second after the bucket is full again
+                    </div>
+                    <div class="code-block">
+analytics:tenant:tenantA<br>
+Hash: /users|requests, /users|client_errors, ...<br>
+Expires after 30 days without requests
+                    </div>
+                </div>
+
+                <div class="card">
+                    <h3>In memory (per process, lost on restart)</h3>
+                    <div class="code-block">
+Chaos settings and counters
+                    </div>
+                    <div class="code-block">
+api_gateway_requests_total<br>
+api_gateway_request_duration_seconds<br>
+api_gateway_errors_total<br>
+api_gateway_requests_dropped_total<br>
+api_gateway_rate_limit_blocks_total
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script>
+function showTab(button, tabName) {
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.classList.toggle('active', tab === button);
+    tab.setAttribute('aria-pressed', tab === button);
+  });
+  document.querySelectorAll('.content').forEach(content => content.classList.remove('active'));
+  document.getElementById(tabName).classList.add('active');
+}
+</script>
+</body>
+</html>
