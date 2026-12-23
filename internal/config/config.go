@@ -23,6 +23,8 @@ type Config struct {
 	AdminToken      string        // empty disables the admin endpoints
 	UpstreamTimeout time.Duration // how long a backend may take to start answering
 	MaxBodyBytes    int64
+	RatePerMinute   int  // per tenant
+	RateBurst       int  // requests a tenant may send at once
 	DemoMode        bool // let anonymous visitors start short chaos bursts
 }
 
@@ -43,6 +45,8 @@ func Load(getenv func(string) string) (Config, error) {
 		MaxBodyBytes:    int64(l.positiveInt("MAX_BODY_BYTES", 10<<20)),
 		DemoMode:        l.boolean("DEMO_MODE"),
 	}
+	cfg.RatePerMinute = l.positiveInt("RATE_LIMIT_PER_MINUTE", 100)
+	cfg.RateBurst = l.positiveInt("RATE_LIMIT_BURST", cfg.RatePerMinute)
 	if port, err := strconv.Atoi(cfg.Port); err != nil || port < 1 || port > 65535 {
 		l.fail("PORT", "must be a number from 1 to 65535")
 	}

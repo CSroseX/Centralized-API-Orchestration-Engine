@@ -14,7 +14,7 @@ func TestDefaultsAreValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Port != "8080" || cfg.Redis.Addr != "localhost:6379" || cfg.DemoMode {
+	if cfg.Port != "8080" || cfg.Redis.Addr != "localhost:6379" || cfg.RatePerMinute != 100 || cfg.RateBurst != 100 || cfg.DemoMode {
 		t.Errorf("unexpected defaults: %+v", cfg)
 	}
 }
@@ -37,14 +37,16 @@ func TestRedisURLForms(t *testing.T) {
 
 func TestBadSettingsAreAllReportedWithoutValues(t *testing.T) {
 	env := map[string]string{
-		"PORT":              "hidden",
-		"REDIS_URL":         "rediss://user:hidden@cache:notaport",
-		"USER_SERVICE_URL":  "http://bad hidden",
-		"ORDER_SERVICE_URL": "hidden:9002",
-		"DEMO_MODE":         "hidden",
-		"REDIS_TIMEOUT":     "hidden",
-		"UPSTREAM_TIMEOUT":  "hidden",
-		"MAX_BODY_BYTES":    "hidden",
+		"PORT":                  "hidden",
+		"REDIS_URL":             "rediss://user:hidden@cache:notaport",
+		"USER_SERVICE_URL":      "http://bad hidden",
+		"ORDER_SERVICE_URL":     "hidden:9002",
+		"DEMO_MODE":             "hidden",
+		"REDIS_TIMEOUT":         "hidden",
+		"UPSTREAM_TIMEOUT":      "hidden",
+		"MAX_BODY_BYTES":        "hidden",
+		"RATE_LIMIT_PER_MINUTE": "hidden",
+		"RATE_LIMIT_BURST":      "0",
 	}
 	_, err := load(env)
 	if err == nil {

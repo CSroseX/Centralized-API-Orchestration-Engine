@@ -425,3 +425,23 @@ func TestChaosRunsAfterAPIKeyCheck(t *testing.T) {
 		t.Errorf("valid key during chaos: got %d, want 504", res.StatusCode)
 	}
 }
+
+func TestDefaultLimitAndHeaders(t *testing.T) {
+	g := newTestGateway(t, nil)
+	ok := 0
+	for {
+		res, _ := g.get("/users", keyA)
+		if res.StatusCode == 200 {
+			ok++
+			continue
+		}
+		if res.StatusCode != 429 || res.Header.Get("Retry-After") == "" || res.Header.Get("X-RateLimit-Limit") != "100" || res.Header.Get("X-RateLimit-Remaining") != "0" {
+			t.Errorf("status %d, headers %v", res.StatusCode, res.Header)
+		}
+		break
+	}
+	// A slow test run can refill a token or two.
+	if ok < 100 || ok > 105 {
+		t.Errorf("allowed %d requests, want 100", ok)
+	}
+}

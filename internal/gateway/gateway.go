@@ -38,7 +38,7 @@ func New(cfg config.Config, rdb *redis.Client) *Gateway {
 
 	usage := analytics.New(rdb)
 	faults := chaos.NewController(m)
-	rl := ratelimit.NewRateLimiter(rdb, m, 5, time.Minute)
+	rl := ratelimit.New(rdb, m, ratelimit.Limit{PerMinute: cfg.RatePerMinute, Burst: cfg.RateBurst})
 
 	// Outer to inner: API key check, chaos, rate limiter, backend. Chaos runs
 	// before the limiter so that its stats count every accepted caller.

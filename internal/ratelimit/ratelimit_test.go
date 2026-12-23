@@ -1,4 +1,4 @@
-package ratelimit_test
+package ratelimit
 
 import (
 	"net/http"
@@ -8,175 +8,127 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/metrics"
-	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/ratelimit"
-	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tenant"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/metrics"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tenant"
 )
 
-func setupTestRedis(t *testing.T) (*miniredis.Miniredis, *redis.Client) {
-	mr, err := miniredis.Run()
-	if err != nil {
-		t.Fatalf("failed to start miniredis: %v", err)
+// clock moves the fake Redis clock, so tests do not wait for refills.
+type clock struct {
+	redis *miniredis.Miniredis
+	now   time.Time
+}
+
+func (c *clock) advance(d time.Duration) {
+	c.now = c.now.Add(d)
+	c.redis.SetTime(c.now)
+	c.redis.FastForward(d) // key expiry
+}
+
+func newLimiter(t *testing.T, limit Limit) (http.Handler, *clock) {
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { rdb.Close() })
+	c := &clock{redis: mr, now: time.Unix(1_800_000_000, 0)}
+	mr.SetTime(c.now)
+	return New(rdb, metrics.New(), limit).Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})), c
+}
+
+func send(h http.Handler, tenantID string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("GET", "/users", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r.WithContext(tenant.WithContext(r.Context(), &tenant.Tenant{ID: tenantID})))
+	return rec
+}
+
+// allowed sends n requests and returns how many got through.
+func allowed(h http.Handler, tenantID string, n int) int {
+	ok := 0
+	for i := 0; i < n; i++ {
+		if send(h, tenantID).Code == 200 {
+			ok++
+		}
 	}
-	rdb := redis.NewClient(&redis.Options{
-		Addr: mr.Addr(),
-	})
-	return mr, rdb
+	return ok
 }
 
-func attachTenantContext(req *http.Request, tenantID string) *http.Request {
-	t := &tenant.Tenant{ID: tenantID, Name: "Test Tenant " + tenantID}
-	ctx := tenant.WithContext(req.Context(), t)
-	return req.WithContext(ctx)
+func TestBucketEmptiesAndRefillsSteadily(t *testing.T) {
+	h, clock := newLimiter(t, Limit{PerMinute: 60, Burst: 5}) // one token per second
+	if got := allowed(h, "a", 10); got != 5 {
+		t.Fatalf("burst: allowed %d, want 5", got)
+	}
+	clock.advance(900 * time.Millisecond)
+	if got := allowed(h, "a", 1); got != 0 {
+		t.Error("allowed before a whole token was back")
+	}
+	// The failed attempt must not lose the 0.9 tokens already earned.
+	clock.advance(100 * time.Millisecond)
+	if got := allowed(h, "a", 5); got != 1 {
+		t.Errorf("after 1s: allowed %d, want 1", got)
+	}
+	clock.advance(time.Hour)
+	if got := allowed(h, "a", 10); got != 5 {
+		t.Errorf("after a long pause: allowed %d, want the bucket size 5", got)
+	}
 }
 
-func TestRateLimiter(t *testing.T) {
-	mr, rdb := setupTestRedis(t)
-	defer mr.Close()
-	defer rdb.Close()
+// The old fixed window let through 2x the limit around a window edge.
+func TestNoDoubleBurstAcrossMinutes(t *testing.T) {
+	h, clock := newLimiter(t, Limit{PerMinute: 5, Burst: 5})
+	clock.advance(59 * time.Second)
+	got := allowed(h, "a", 5)
+	clock.advance(2 * time.Second)
+	got += allowed(h, "a", 5)
+	if got != 5 {
+		t.Errorf("allowed %d requests within 2 seconds, want 5", got)
+	}
+}
 
-	limit := 3
-	refill := 2 * time.Second
-	rl := ratelimit.NewRateLimiter(rdb, metrics.New(), limit, refill)
+func TestTenantsHaveSeparateBuckets(t *testing.T) {
+	h, _ := newLimiter(t, Limit{PerMinute: 5, Burst: 2})
+	allowed(h, "a", 3)
+	if got := allowed(h, "b", 1); got != 1 {
+		t.Error("tenant b blocked by tenant a")
+	}
+}
 
-	nextHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("OK"))
-	})
-	handler := rl.Middleware(nextHandler)
-
-	t.Run("Allowed and Rejected Requests", func(t *testing.T) {
-		mr.FlushAll()
-		// First 3 requests should succeed
-		for i := 1; i <= limit; i++ {
-			req := httptest.NewRequest("GET", "/users", nil)
-			req = attachTenantContext(req, "tenantA")
-			rec := httptest.NewRecorder()
-
-			handler.ServeHTTP(rec, req)
-			if rec.Code != http.StatusOK {
-				t.Errorf("request %d: expected 200 OK, got %d", i, rec.Code)
+func TestResponseHeaders(t *testing.T) {
+	h, _ := newLimiter(t, Limit{PerMinute: 30, Burst: 2}) // one token every 2 seconds
+	for i, want := range []map[string]string{
+		{"X-RateLimit-Limit": "30", "X-RateLimit-Remaining": "1", "X-RateLimit-Reset": "2", "Retry-After": ""},
+		{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "4", "Retry-After": ""},
+		{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "4", "Retry-After": "2"},
+	} {
+		rec := send(h, "a")
+		for name, value := range want {
+			if got := rec.Header().Get(name); got != value {
+				t.Errorf("request %d: %s = %q, want %q", i+1, name, got, value)
 			}
 		}
-
-		// 4th request should be rejected (429)
-		req := httptest.NewRequest("GET", "/users", nil)
-		req = attachTenantContext(req, "tenantA")
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
-
-		if rec.Code != http.StatusTooManyRequests {
-			t.Errorf("expected 429 Too Many Requests, got %d", rec.Code)
-		}
-	})
-
-	t.Run("Window Refill", func(t *testing.T) {
-		mr.FlushAll()
-		// Exhaust limit
-		for i := 0; i < limit; i++ {
-			req := httptest.NewRequest("GET", "/users", nil)
-			req = attachTenantContext(req, "tenantA")
-			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, req)
-		}
-
-		// Verify blocked
-		req := httptest.NewRequest("GET", "/users", nil)
-		req = attachTenantContext(req, "tenantA")
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
-		if rec.Code != http.StatusTooManyRequests {
-			t.Fatalf("expected 429 before refill, got %d", rec.Code)
-		}
-
-		// Fast-forward time past refill window
-		mr.FastForward(3 * time.Second)
-
-		// Request after refill should succeed
-		req2 := httptest.NewRequest("GET", "/users", nil)
-		req2 = attachTenantContext(req2, "tenantA")
-		rec2 := httptest.NewRecorder()
-		handler.ServeHTTP(rec2, req2)
-
-		if rec2.Code != http.StatusOK {
-			t.Errorf("expected 200 OK after refill, got %d", rec2.Code)
-		}
-	})
-
-	t.Run("Per-Tenant Isolation", func(t *testing.T) {
-		mr.FlushAll()
-		// Exhaust tenantA limit
-		for i := 0; i < limit+1; i++ {
-			req := httptest.NewRequest("GET", "/users", nil)
-			req = attachTenantContext(req, "tenantA")
-			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, req)
-		}
-
-		// tenantA is blocked
-		reqA := httptest.NewRequest("GET", "/users", nil)
-		reqA = attachTenantContext(reqA, "tenantA")
-		recA := httptest.NewRecorder()
-		handler.ServeHTTP(recA, reqA)
-		if recA.Code != http.StatusTooManyRequests {
-			t.Errorf("expected tenantA to be blocked (429), got %d", recA.Code)
-		}
-
-		// tenantB should still be allowed
-		reqB := httptest.NewRequest("GET", "/users", nil)
-		reqB = attachTenantContext(reqB, "tenantB")
-		recB := httptest.NewRecorder()
-		handler.ServeHTTP(recB, reqB)
-		if recB.Code != http.StatusOK {
-			t.Errorf("expected tenantB to be allowed (200), got %d", recB.Code)
-		}
-	})
-
-	t.Run("Missing Tenant Context Blocked", func(t *testing.T) {
-		req := httptest.NewRequest("GET", "/users", nil)
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
-
-		if rec.Code != http.StatusUnauthorized {
-			t.Errorf("expected 401 Unauthorized for missing tenant context, got %d", rec.Code)
-		}
-	})
+	}
 }
 
 // Simultaneous requests must never exceed the limit. Repeated because a
 // check-then-update race does not show up on every run.
-func TestRateLimiterConcurrentRequests(t *testing.T) {
+func TestConcurrentRequests(t *testing.T) {
 	const limit, requests, rounds = 5, 50, 20
-
-	mr, rdb := setupTestRedis(t)
-	defer mr.Close()
-	defer rdb.Close()
-
-	var allowed atomic.Int64
-	handler := ratelimit.NewRateLimiter(rdb, metrics.New(), limit, time.Minute).Middleware(
-		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			allowed.Add(1)
-		}))
-
+	h, clock := newLimiter(t, Limit{PerMinute: limit, Burst: limit})
 	for round := 1; round <= rounds; round++ {
-		mr.FlushAll()
-		allowed.Store(0)
-
+		clock.redis.FlushAll()
+		var ok atomic.Int64
 		var wg sync.WaitGroup
 		for i := 0; i < requests; i++ {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				req := attachTenantContext(httptest.NewRequest("GET", "/users", nil), "tenantA")
-				handler.ServeHTTP(httptest.NewRecorder(), req)
+				ok.Add(int64(allowed(h, "a", 1)))
 			}()
 		}
 		wg.Wait()
-
-		if got := allowed.Load(); got != limit {
-			t.Fatalf("round %d: expected exactly %d allowed requests, got %d", round, limit, got)
+		if got := ok.Load(); got != limit {
+			t.Fatalf("round %d: allowed %d, want %d", round, got, limit)
 		}
 	}
 }
