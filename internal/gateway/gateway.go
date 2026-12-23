@@ -21,21 +21,29 @@ import (
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/web"
 )
 
-// New builds the complete gateway handler.
-func New(cfg config.Config, rdb *redis.Client) http.Handler {
+// Gateway is the complete HTTP handler. Close it after the server stops.
+type Gateway struct {
+	http.Handler
+	analytics *analytics.Analytics
+}
+
+// Close writes pending analytics.
+func (g *Gateway) Close() { g.analytics.Close() }
+
+// New builds the gateway.
+func New(cfg config.Config, rdb *redis.Client) *Gateway {
 	m := metrics.New()
 	mux := http.NewServeMux()
 
-	analyticsEngine := analytics.NewAnalytics(rdb)
+	usage := analytics.New(rdb)
 	faults := chaos.NewController()
 	rl := ratelimit.NewRateLimiter(rdb, 5, time.Minute)
 
-	// Outer to inner: tenant, analytics, chaos, rate limiter, backend.
+	// Outer to inner: tenant, chaos, rate limiter, backend.
 	secured := func(backend http.Handler) http.Handler {
 		return tenant.ResolutionMiddleware(
-			analytics.Middleware(analyticsEngine,
-				faults.Middleware(
-					rl.Middleware(backend))))
+			faults.Middleware(
+				rl.Middleware(backend)))
 	}
 
 	// Every route is registered here. The route name, not the raw path, labels
@@ -66,7 +74,7 @@ func New(cfg config.Config, rdb *redis.Client) http.Handler {
 	handle("/admin/chaos", only("POST", startChaos))
 	handle("/admin/chaos/recover", only("POST", admin(faults.RecoverHandler)))
 	handle("/admin/chaos/status", only("GET", chaosStatus))
-	handle("/admin/analytics", only("GET", admin(analytics.Handler(analyticsEngine))))
+	handle("/admin/analytics", only("GET", admin(usage.Handler(tenant.Exists))))
 	handle("/admin/metrics", only("GET", admin(m.JSONHandler)))
 	handle("/metrics", metricsHandler(m.Handler(), cfg.MetricsUsername, cfg.MetricsPassword))
 
@@ -77,13 +85,15 @@ func New(cfg config.Config, rdb *redis.Client) http.Handler {
 	}))
 	handle("/ready", readyHandler(rdb))
 
-	return middleware.Observe(middleware.Tracing(mux), func(info *reqinfo.Info, status int, duration time.Duration) {
-		tenantID := info.TenantID
-		if tenantID == "" {
-			tenantID = "unknown"
+	handler := middleware.Observe(middleware.Tracing(mux), func(info *reqinfo.Info, status int, duration time.Duration) {
+		if info.TenantID == "" {
+			m.Request(info.Route, "unknown", status, duration)
+			return
 		}
-		m.Request(info.Route, tenantID, status, duration)
+		m.Request(info.Route, info.TenantID, status, duration)
+		usage.Record(info.TenantID, info.Route, status, duration)
 	})
+	return &Gateway{Handler: handler, analytics: usage}
 }
 
 // readyHandler reports whether the gateway can serve traffic. /health only

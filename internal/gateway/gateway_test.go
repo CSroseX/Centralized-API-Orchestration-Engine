@@ -57,7 +57,9 @@ func newTestGateway(t *testing.T, backend http.HandlerFunc, options ...func(*con
 	for _, option := range options {
 		option(&cfg)
 	}
-	server := httptest.NewServer(New(cfg, rdb))
+	handler := New(cfg, rdb)
+	t.Cleanup(handler.Close)
+	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	return &testGateway{Server: server, t: t, redis: mr}
 }
@@ -305,5 +307,24 @@ func TestConnectionUpgradesPassThrough(t *testing.T) {
 	fmt.Fprint(conn, "hello\n")
 	if line, err := reader.ReadString('\n'); line != "echo hello\n" {
 		t.Errorf("got %q, %v", line, err)
+	}
+}
+
+func TestAnalyticsIsLimitedToOneTenant(t *testing.T) {
+	g := newTestGateway(t, nil)
+	g.get("/users", keyA)
+	time.Sleep(100 * time.Millisecond)
+	res, body := g.get("/admin/analytics?tenant=*", adminAuth)
+	if res.StatusCode != 404 {
+		t.Errorf("tenant=*: got %d %s, want 404", res.StatusCode, body)
+	}
+	res, body = g.get("/admin/analytics?tenant=tenantA", adminAuth)
+	if !strings.HasPrefix(res.Header.Get("Content-Type"), "application/json") || !strings.Contains(body, `"/users"`) {
+		t.Errorf("content type %q, body %s", res.Header.Get("Content-Type"), body)
+	}
+	for _, key := range g.redis.Keys() {
+		if strings.HasPrefix(key, "analytics:") && g.redis.TTL(key) == 0 {
+			t.Errorf("%s never expires", key)
+		}
 	}
 }

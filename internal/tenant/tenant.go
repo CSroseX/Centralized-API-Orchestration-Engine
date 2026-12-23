@@ -37,6 +37,16 @@ func FromContext(ctx context.Context) (*Tenant, bool) {
 	return t, ok
 }
 
+// Exists reports whether a tenant has this ID.
+func Exists(id string) bool {
+	for _, t := range tenants {
+		if t.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func Resolve(apiKey string) (*Tenant, bool) {
 	tenant, ok := tenants[apiKey]
 	return &tenant, ok
