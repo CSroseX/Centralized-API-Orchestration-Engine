@@ -19,15 +19,15 @@ const (
 
 // DecisionLog represents a structured log for intelligent decisions
 type DecisionLog struct {
-	Timestamp   time.Time           `json:"timestamp"`
-	Decision    DecisionType        `json:"decision"`
-	Reason      string              `json:"reason"`
-	Tenant      string              `json:"tenant,omitempty"`
-	Route       string              `json:"route,omitempty"`
-	Target      string              `json:"target,omitempty"`
-	Method      string              `json:"method,omitempty"`
-	RequestID   string              `json:"request_id,omitempty"`
-	ExtraFields map[string]any      `json:"extra,omitempty"`
+	Timestamp   time.Time      `json:"timestamp"`
+	Decision    DecisionType   `json:"decision"`
+	Reason      string         `json:"reason"`
+	Tenant      string         `json:"tenant,omitempty"`
+	Route       string         `json:"route,omitempty"`
+	Target      string         `json:"target,omitempty"`
+	Method      string         `json:"method,omitempty"`
+	RequestID   string         `json:"request_id,omitempty"`
+	ExtraFields map[string]any `json:"extra,omitempty"`
 }
 
 // LogDecision prints a decision log in structured JSON format

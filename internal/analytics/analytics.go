@@ -2,8 +2,8 @@ package analytics
 
 import (
 	"context"
-	"time"
 	"strconv"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 )

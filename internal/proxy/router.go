@@ -1,29 +1,29 @@
 package proxy
 
 import (
-    "net/http"
-    "strings"
-    "github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/decisionlog"
+	"github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/decisionlog"
+	"net/http"
+	"strings"
 )
 
 type Route struct {
-    Prefix  string
-    Handler http.Handler
+	Prefix  string
+	Handler http.Handler
 }
 
 type Router struct {
-    routes []Route
+	routes []Route
 }
 
 func NewRouter() *Router {
-    return &Router{}
+	return &Router{}
 }
 
 func (r *Router) AddRoute(prefix string, handler http.Handler) {
-    r.routes = append(r.routes, Route{
-        Prefix:  prefix,
-        Handler: handler,
-    })
+	r.routes = append(r.routes, Route{
+		Prefix:  prefix,
+		Handler: handler,
+	})
 }
 
 func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {

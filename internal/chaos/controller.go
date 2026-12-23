@@ -6,9 +6,9 @@ import (
 )
 
 var (
-	mu    sync.RWMutex
+	mu     sync.RWMutex
 	config Config
-	stats Stats
+	stats  Stats
 )
 
 func Set(cfg Config) {

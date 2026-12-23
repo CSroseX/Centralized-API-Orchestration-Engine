@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
+	tenantpkg "github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/tenant"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
-	tenantpkg "github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/tenant"
 )
 
 // Prometheus metrics (auto-registered)
