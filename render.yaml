@@ -16,5 +16,5 @@ services:
       - key: METRICS_USERNAME
         value: grafana
       - key: METRICS_PASSWORD
-        value: REDACTED
+        sync: false # secret: set it in the Render dashboard, never here
     healthCheckPath: /health

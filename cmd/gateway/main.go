@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/subtle"
 	"log"
 	"net/http"
 	"os"
@@ -23,7 +24,9 @@ func basicAuth(handler http.Handler, username, password string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, pass, ok := r.BasicAuth()
 
-		if !ok || user != username || pass != password {
+		userOK := subtle.ConstantTimeCompare([]byte(user), []byte(username)) == 1
+		passOK := subtle.ConstantTimeCompare([]byte(pass), []byte(password)) == 1
+		if !ok || !userOK || !passOK {
 			w.Header().Set("WWW-Authenticate", `Basic realm="metrics"`)
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
@@ -31,6 +34,16 @@ func basicAuth(handler http.Handler, username, password string) http.Handler {
 
 		handler.ServeHTTP(w, r)
 	})
+}
+
+// metricsHandler protects the Prometheus endpoint with basic auth. With no
+// password configured the endpoint is disabled; there is no default password.
+func metricsHandler(username, password string) http.Handler {
+	if password == "" {
+		log.Println("METRICS_PASSWORD is not set: /metrics is disabled")
+		return http.NotFoundHandler()
+	}
+	return basicAuth(promhttp.Handler(), username, password)
 }
 
 func main() {
@@ -46,8 +59,7 @@ func main() {
 	// ---- Gateway mux ----
 	gatewayMux := http.NewServeMux()
 	metricsUsername := getEnv("METRICS_USERNAME", "grafana")
-	metricsPassword := getEnv("METRICS_PASSWORD", "REDACTED")
-	gatewayMux.Handle("/metrics", basicAuth(promhttp.Handler(), metricsUsername, metricsPassword))
+	gatewayMux.Handle("/metrics", metricsHandler(metricsUsername, os.Getenv("METRICS_PASSWORD")))
 	// ---- Chaos auto-recovery watcher ----
 	chaos.AutoRecover()
 

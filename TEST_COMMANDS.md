@@ -173,8 +173,8 @@ https://centralized-api-orchestration-engine.onrender.com/metrics
 ```
 
 When browser asks for login, enter:
-- Username: grafana
-- Password: REDACTED
+- Username: the `METRICS_USERNAME` setting (default `grafana`)
+- Password: the `METRICS_PASSWORD` setting. There is no default; if it is not set, `/metrics` returns 404.
 
 What you see: Text output showing all Prometheus metrics
 
