@@ -8,7 +8,6 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/chaos"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/gateway"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/observability"
 )
@@ -19,7 +18,6 @@ func main() {
 
 	shutdown := observability.InitTracer("api-gateway")
 	defer shutdown()
-	chaos.AutoRecover()
 
 	redisAddr := getEnv("REDIS_URL", "localhost:6379")
 	var rdb *redis.Client
@@ -38,6 +36,8 @@ func main() {
 		OrderServiceURL: getEnv("ORDER_SERVICE_URL", "http://localhost:9002"),
 		MetricsUsername: getEnv("METRICS_USERNAME", "grafana"),
 		MetricsPassword: os.Getenv("METRICS_PASSWORD"),
+		AdminToken:      os.Getenv("ADMIN_TOKEN"),
+		PublicChaos:     os.Getenv("DEMO_MODE") == "true",
 	}, rdb)
 
 	port := getEnv("PORT", "8080")

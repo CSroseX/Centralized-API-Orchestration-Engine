@@ -1,4 +1,4 @@
-package chaos_test
+package chaos
 
 import (
 	"net/http"
@@ -6,165 +6,78 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/chaos"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/reqinfo"
 )
 
-func TestChaosMiddleware(t *testing.T) {
-	tests := []struct {
-		name           string
-		config         chaos.Config
-		requestPath    string
-		expectedStatus int
-		minDuration    time.Duration
-	}{
-		{
-			name:           "Chaos Disabled Passthrough",
-			config:         chaos.Config{Enabled: false},
-			requestPath:    "/users",
-			expectedStatus: http.StatusOK,
-			minDuration:    0,
-		},
-		{
-			name: "Injected Backend Failure (503)",
-			config: chaos.Config{
-				Enabled:   true,
-				ErrorRate: 100,
-			},
-			requestPath:    "/users",
-			expectedStatus: http.StatusServiceUnavailable,
-			minDuration:    0,
-		},
-		{
-			name: "Injected Request Drop (504)",
-			config: chaos.Config{
-				Enabled:  true,
-				DropRate: 100,
-			},
-			requestPath:    "/users",
-			expectedStatus: http.StatusGatewayTimeout,
-			minDuration:    0,
-		},
-		{
-			name: "Injected Latency Delay",
-			config: chaos.Config{
-				Enabled: true,
-				Delay:   50 * time.Millisecond,
-			},
-			requestPath:    "/users",
-			expectedStatus: http.StatusOK,
-			minDuration:    45 * time.Millisecond,
-		},
-		{
-			name: "Route Filtering - Target Route Matches",
-			config: chaos.Config{
-				Enabled:   true,
-				Route:     "/users",
-				ErrorRate: 100,
-			},
-			requestPath:    "/users",
-			expectedStatus: http.StatusServiceUnavailable,
-			minDuration:    0,
-		},
-		{
-			name: "Route Filtering - Non-Target Route Bypasses Chaos",
-			config: chaos.Config{
-				Enabled:   true,
-				Route:     "/users",
-				ErrorRate: 100,
-			},
-			requestPath:    "/orders",
-			expectedStatus: http.StatusOK,
-			minDuration:    0,
-		},
-	}
+func serve(c *Controller, route string) (int, time.Duration) {
+	r := httptest.NewRequest("GET", route+"/42", nil)
+	r = r.WithContext(reqinfo.NewContext(r.Context(), &reqinfo.Info{Route: route}))
+	rec := httptest.NewRecorder()
+	start := time.Now()
+	c.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(rec, r)
+	return rec.Code, time.Since(start)
+}
 
+func TestMiddleware(t *testing.T) {
+	soon := time.Now().Add(time.Minute)
+	tests := []struct {
+		name     string
+		config   Config
+		want     int
+		minDelay time.Duration
+	}{
+		{"off", Config{}, 200, 0},
+		{"failure", Config{ErrorRate: 100, ExpiresAt: soon}, 503, 0},
+		{"drop", Config{DropRate: 100, ExpiresAt: soon}, 504, 0},
+		{"delay", Config{Delay: 50 * time.Millisecond, ExpiresAt: soon}, 200, 50 * time.Millisecond},
+		{"matching route", Config{Route: "/users", ErrorRate: 100, ExpiresAt: soon}, 503, 0},
+		{"other route", Config{Route: "/orders", ErrorRate: 100, ExpiresAt: soon}, 200, 0},
+		{"expired", Config{ErrorRate: 100, ExpiresAt: time.Now().Add(-time.Second)}, 200, 0},
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			chaos.Clear()
-			chaos.Set(tt.config)
-			defer chaos.Clear()
-
-			nextHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(http.StatusOK)
-				w.Write([]byte("OK"))
-			})
-
-			handler := chaos.Middleware(nextHandler)
-			req := httptest.NewRequest("GET", tt.requestPath, nil)
-			rec := httptest.NewRecorder()
-
-			start := time.Now()
-			handler.ServeHTTP(rec, req)
-			elapsed := time.Since(start)
-
-			if rec.Code != tt.expectedStatus {
-				t.Errorf("expected status %d, got %d", tt.expectedStatus, rec.Code)
-			}
-			if tt.minDuration > 0 && elapsed < tt.minDuration {
-				t.Errorf("expected minimum delay %v, got %v", tt.minDuration, elapsed)
+			c := NewController()
+			c.Set(tt.config)
+			got, elapsed := serve(c, "/users")
+			if got != tt.want || elapsed < tt.minDelay {
+				t.Errorf("got %d after %v, want %d after at least %v", got, elapsed, tt.want, tt.minDelay)
 			}
 		})
 	}
 }
 
-func TestChaosAutoRecoveryAndClear(t *testing.T) {
-	t.Run("Manual Recovery via Clear", func(t *testing.T) {
-		chaos.Set(chaos.Config{
-			Enabled:   true,
-			ErrorRate: 100,
-		})
+func TestChaosEndsByItselfAndByClear(t *testing.T) {
+	c := NewController()
+	c.Set(Config{ErrorRate: 100, ExpiresAt: time.Now().Add(100 * time.Millisecond)})
+	if got, _ := serve(c, "/users"); got != 503 {
+		t.Fatalf("before expiry: got %d, want 503", got)
+	}
+	time.Sleep(150 * time.Millisecond)
+	if got, _ := serve(c, "/users"); got != 200 {
+		t.Errorf("after expiry: got %d, want 200", got)
+	}
+	c.Set(Config{ErrorRate: 100, ExpiresAt: time.Now().Add(time.Minute)})
+	c.Clear()
+	if got, _ := serve(c, "/users"); got != 200 {
+		t.Errorf("after clear: got %d, want 200", got)
+	}
+}
 
-		req := httptest.NewRequest("GET", "/users", nil)
-		rec := httptest.NewRecorder()
-		nextHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-		})
-		handler := chaos.Middleware(nextHandler)
-
-		handler.ServeHTTP(rec, req)
-		if rec.Code != http.StatusServiceUnavailable {
-			t.Fatalf("expected 503 while chaos active, got %d", rec.Code)
-		}
-
-		chaos.Clear()
-
-		rec2 := httptest.NewRecorder()
-		handler.ServeHTTP(rec2, req)
-		if rec2.Code != http.StatusOK {
-			t.Errorf("expected 200 OK after Clear, got %d", rec2.Code)
-		}
-	})
-
-	t.Run("Auto-Recovery Timer Expiration", func(t *testing.T) {
-		chaos.Clear()
-		chaos.AutoRecover()
-
-		chaos.Set(chaos.Config{
-			Enabled:   true,
-			ErrorRate: 100,
-			ExpiresAt: time.Now().Add(500 * time.Millisecond),
-		})
-
-		nextHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-		})
-		handler := chaos.Middleware(nextHandler)
-
-		// Before expiration
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequest("GET", "/users", nil))
-		if rec.Code != http.StatusServiceUnavailable {
-			t.Fatalf("expected 503 before expiration, got %d", rec.Code)
-		}
-
-		// Wait for auto-recovery goroutine ticker to trigger
-		time.Sleep(1500 * time.Millisecond)
-
-		// After expiration
-		rec2 := httptest.NewRecorder()
-		handler.ServeHTTP(rec2, httptest.NewRequest("GET", "/users", nil))
-		if rec2.Code != http.StatusOK {
-			t.Errorf("expected 200 OK after auto-recovery expiration, got %d", rec2.Code)
-		}
-	})
+func TestPublicChaosWaitsForCooldown(t *testing.T) {
+	c := NewController()
+	burst := Config{ErrorRate: 100, ExpiresAt: time.Now().Add(20 * time.Second)}
+	if wait := c.SetPublic(burst); wait != 0 {
+		t.Fatalf("first burst refused for %v", wait)
+	}
+	if wait := c.SetPublic(burst); wait < 25*time.Second {
+		t.Errorf("during a burst: wait %v, want about 30s", wait)
+	}
+	c.Set(Config{ErrorRate: 100, ExpiresAt: time.Now().Add(-5 * time.Second)})
+	if wait := c.SetPublic(burst); wait < 4*time.Second {
+		t.Errorf("during cooldown: wait %v, want about 5s", wait)
+	}
+	c.Set(Config{ErrorRate: 100, ExpiresAt: time.Now().Add(-PublicCooldown - time.Second)})
+	if wait := c.SetPublic(burst); wait != 0 {
+		t.Errorf("after cooldown: refused for %v", wait)
+	}
 }

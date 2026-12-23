@@ -2,8 +2,6 @@
 package gateway
 
 import (
-	"crypto/subtle"
-	"log"
 	"net/http"
 	"time"
 
@@ -26,6 +24,8 @@ type Config struct {
 	OrderServiceURL string
 	MetricsUsername string
 	MetricsPassword string
+	AdminToken      string // empty disables the admin endpoints
+	PublicChaos     bool   // let anonymous visitors start short chaos bursts
 }
 
 // New builds the complete gateway handler.
@@ -34,6 +34,7 @@ func New(cfg Config, rdb *redis.Client) http.Handler {
 	mux := http.NewServeMux()
 
 	analyticsEngine := analytics.NewAnalytics(rdb)
+	faults := chaos.NewController()
 	rl := ratelimit.NewRateLimiter(rdb, 5, time.Minute)
 
 	userHandler, _ := proxy.ProxyHandler(cfg.UserServiceURL)
@@ -43,7 +44,7 @@ func New(cfg Config, rdb *redis.Client) http.Handler {
 	secured := func(backend http.Handler) http.Handler {
 		return tenant.ResolutionMiddleware(
 			analytics.Middleware(analyticsEngine,
-				chaos.Middleware(
+				faults.Middleware(
 					rl.Middleware(backend))))
 	}
 
@@ -64,13 +65,19 @@ func New(cfg Config, rdb *redis.Client) http.Handler {
 	handleTree("/users", secured(userHandler))
 	handleTree("/orders", secured(orderHandler))
 
-	handle("/admin/analytics", analytics.Handler(analyticsEngine))
-	handle("/admin/chaos", http.HandlerFunc(chaos.ChaosConfigHandler))
-	handle("/admin/chaos/recover", http.HandlerFunc(chaos.ChaosRecoverHandler))
-	handle("/admin/chaos/status", http.HandlerFunc(chaos.ChaosStatusHandler))
-	handle("/admin/chaos/enable", http.HandlerFunc(chaos.EnableHandler))
-	handle("/admin/chaos/disable", http.HandlerFunc(chaos.DisableHandler))
-	handle("/admin/metrics", http.HandlerFunc(m.JSONHandler))
+	admin := func(h http.HandlerFunc) http.Handler { return adminOnly(cfg.AdminToken, h) }
+	backendRoutes := []string{"/users", "/orders"}
+	startChaos := admin(faults.StartHandler(backendRoutes, false))
+	chaosStatus := admin(faults.StatusHandler)
+	if cfg.PublicChaos {
+		startChaos = publicOr(startChaos, faults.StartHandler(backendRoutes, true))
+		chaosStatus = http.HandlerFunc(faults.StatusHandler)
+	}
+	handle("/admin/chaos", only("POST", startChaos))
+	handle("/admin/chaos/recover", only("POST", admin(faults.RecoverHandler)))
+	handle("/admin/chaos/status", only("GET", chaosStatus))
+	handle("/admin/analytics", only("GET", admin(analytics.Handler(analyticsEngine))))
+	handle("/admin/metrics", only("GET", admin(m.JSONHandler)))
 	handle("/metrics", metricsHandler(m.Handler(), cfg.MetricsUsername, cfg.MetricsPassword))
 
 	handle("/demo", http.HandlerFunc(web.Demo))
@@ -83,30 +90,4 @@ func New(cfg Config, rdb *redis.Client) http.Handler {
 		tenant.ResolutionMiddleware(
 			middleware.Metrics(m,
 				middleware.Tracing(mux))))
-}
-
-func basicAuth(handler http.Handler, username, password string) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, pass, ok := r.BasicAuth()
-
-		userOK := subtle.ConstantTimeCompare([]byte(user), []byte(username)) == 1
-		passOK := subtle.ConstantTimeCompare([]byte(pass), []byte(password)) == 1
-		if !ok || !userOK || !passOK {
-			w.Header().Set("WWW-Authenticate", `Basic realm="metrics"`)
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
-			return
-		}
-
-		handler.ServeHTTP(w, r)
-	})
-}
-
-// metricsHandler protects the Prometheus endpoint with basic auth. With no
-// password configured the endpoint is disabled; there is no default password.
-func metricsHandler(handler http.Handler, username, password string) http.Handler {
-	if password == "" {
-		log.Println("METRICS_PASSWORD is not set: /metrics is disabled")
-		return http.NotFoundHandler()
-	}
-	return basicAuth(handler, username, password)
 }

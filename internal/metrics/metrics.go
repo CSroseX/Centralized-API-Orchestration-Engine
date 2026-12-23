@@ -81,10 +81,6 @@ func (m *Metrics) Handler() http.Handler {
 // JSONHandler serves a summary of the same data as JSON. Keys join the label
 // values with ":", for example "/users:tenantA:200".
 func (m *Metrics) JSONHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
 	families, err := m.registry.Gather()
 	if err != nil {
 		http.Error(w, "Could not read metrics", http.StatusInternalServerError)

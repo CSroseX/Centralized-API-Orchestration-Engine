@@ -38,7 +38,7 @@ func newTestGateway(t *testing.T, backend http.HandlerFunc, options ...func(*Con
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { rdb.Close() })
 
-	cfg := Config{UserServiceURL: upstream.URL, OrderServiceURL: upstream.URL}
+	cfg := Config{UserServiceURL: upstream.URL, OrderServiceURL: upstream.URL, AdminToken: "test-admin-token"}
 	for _, option := range options {
 		option(&cfg)
 	}
@@ -138,4 +138,75 @@ func TestSimilarPathsAreNotRouted(t *testing.T) {
 			t.Errorf("%s: got %d, want %d", path, res.StatusCode, want)
 		}
 	}
+}
+
+func TestAdminEndpointsNeedToken(t *testing.T) {
+	g := newTestGateway(t, nil)
+	for _, e := range []string{"POST /admin/chaos", "POST /admin/chaos/recover", "GET /admin/analytics?tenant=tenantA", "GET /admin/metrics"} {
+		method, path, _ := strings.Cut(e, " ")
+		for _, auth := range []string{"X-None: 1", "Authorization: Bearer wrong"} {
+			res, _ := g.do(method, path, `{"fail_backend":true,"duration_sec":5}`, auth)
+			if res.StatusCode != 401 {
+				t.Errorf("%s with %q: got %d, want 401", e, auth, res.StatusCode)
+			}
+		}
+	}
+}
+
+func TestChaosInputIsValidated(t *testing.T) {
+	g := newTestGateway(t, nil)
+	for _, body := range []string{
+		`{"drop_percent":500,"duration_sec":5}`,
+		`{"slow_ms":-5,"duration_sec":5}`,
+		`{"slow_ms":99999999,"duration_sec":5}`,
+		`{"fail_backend":true}`,
+		`{"fail_backend":true,"duration_sec":999999}`,
+		`{"fail_backend":true,"duration_sec":5,"route":"/nope"}`,
+		`{"duration_sec":5}`,
+		`{"typo":1,"fail_backend":true,"duration_sec":5}`,
+		``,
+	} {
+		res, _ := g.do("POST", "/admin/chaos", body, adminAuth)
+		if res.StatusCode != 400 {
+			t.Errorf("%s: got %d, want 400", body, res.StatusCode)
+		}
+	}
+}
+
+func TestAdminEndpointsAreOffWithoutToken(t *testing.T) {
+	g := newTestGateway(t, nil, func(c *Config) { c.AdminToken = "" })
+	for _, auth := range []string{"Authorization: Bearer ", "Authorization: Bearer x", "X-None: 1"} {
+		res, body := g.get("/admin/metrics", auth)
+		wantStatus(t, res, body, 404)
+	}
+}
+
+func TestPublicChaosIsCapped(t *testing.T) {
+	g := newTestGateway(t, nil, func(c *Config) { c.PublicChaos = true })
+	for _, body := range []string{
+		`{"fail_backend":true,"duration_sec":21}`,
+		`{"slow_ms":3001,"duration_sec":5}`,
+	} {
+		res, got := g.do("POST", "/admin/chaos", body)
+		wantStatus(t, res, got, 400)
+	}
+	const burst = `{"fail_backend":true,"duration_sec":20}`
+	res, body := g.do("POST", "/admin/chaos", burst)
+	wantStatus(t, res, body, 200)
+	res, body = g.do("POST", "/admin/chaos", burst)
+	wantStatus(t, res, body, 409)
+	if res.Header.Get("Retry-After") == "" {
+		t.Error("409 without Retry-After")
+	}
+	res, body = g.get("/admin/chaos/status")
+	wantStatus(t, res, body, 200)
+
+	// Visitors get nothing else, and a wrong token is not treated as a visitor.
+	res, body = g.do("POST", "/admin/chaos/recover", "")
+	wantStatus(t, res, body, 401)
+	res, body = g.do("POST", "/admin/chaos", burst, "Authorization: Bearer wrong")
+	wantStatus(t, res, body, 401)
+	// An admin can override a running burst.
+	res, body = g.do("POST", "/admin/chaos", burst, adminAuth)
+	wantStatus(t, res, body, 200)
 }
