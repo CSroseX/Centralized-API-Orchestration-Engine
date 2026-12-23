@@ -51,8 +51,11 @@ func Exists(id string) bool {
 // Middleware rejects requests without a valid API key.
 func Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		info := reqinfo.From(r.Context())
+		info.Begin()
 		apiKey := r.Header.Get("X-API-Key")
 		if apiKey == "" {
+			info.End("auth", "missing")
 			decisionlog.LogDecision(r, decisionlog.DecisionBlock, "Missing API Key", nil)
 			httpx.Error(w, http.StatusUnauthorized, "missing_api_key", "Send your API key in the X-API-Key header.")
 			return
@@ -60,6 +63,7 @@ func Middleware(next http.Handler) http.Handler {
 
 		tenant, ok := tenants[apiKey]
 		if !ok {
+			info.End("auth", "invalid")
 			decisionlog.LogDecision(r, decisionlog.DecisionBlock, "Invalid API Key", nil)
 			httpx.Error(w, http.StatusUnauthorized, "invalid_api_key", "This API key is not valid.")
 			return
@@ -71,6 +75,7 @@ func Middleware(next http.Handler) http.Handler {
 
 		decisionlog.LogDecision(r, decisionlog.DecisionAllow, "API Key valid", nil)
 
+		info.End("auth", "ok")
 		next.ServeHTTP(w, r)
 	})
 }

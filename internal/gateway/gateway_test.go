@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -484,4 +485,44 @@ func TestTraceReachesBackendAndNamesRoute(t *testing.T) {
 	if !slices.Contains(server.Attributes, attribute.String("gateway.tenant", "tenantA")) {
 		t.Errorf("no tenant on span: %v", server.Attributes)
 	}
+}
+
+// The demo page draws each request's path from this header.
+func TestServerTimingShowsWhereRequestStopped(t *testing.T) {
+	g := newTestGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Request-ID", "from-backend")
+	}, func(c *config.Config) { c.RateBurst = 2 })
+	stages := func(headers ...string) string {
+		res, _ := g.get("/users", headers...)
+		if ids := res.Header.Values("X-Request-ID"); len(ids) != 1 || ids[0] == "from-backend" {
+			t.Errorf("request IDs: %v", ids)
+		}
+		return regexp.MustCompile(`gw-|;desc=|;dur=[0-9.]+|"`).ReplaceAllStringFunc(res.Header.Get("Server-Timing"), func(s string) string {
+			if s == ";desc=" {
+				return ":"
+			}
+			return ""
+		})
+	}
+	expect := func(name, want string, headers ...string) {
+		t.Helper()
+		if got := stages(headers...); got != want {
+			t.Errorf("%s: got %q, want %q", name, got, want)
+		}
+	}
+	chaos := func(body string) { g.do("POST", "/admin/chaos", body, adminAuth) }
+
+	expect("no key", "auth:missing")
+	expect("bad key", "auth:invalid", "X-API-Key: nope")
+	expect("success", "auth:ok, chaos:off, ratelimit:ok, backend:ok", keyA)
+	chaos(`{"slow_ms":20,"duration_sec":5}`)
+	expect("delayed", "auth:ok, chaos:delayed, ratelimit:ok, backend:ok", keyA)
+	expect("rate limited", "auth:ok, chaos:delayed, ratelimit:blocked", keyA)
+	chaos(`{"drop_percent":100,"duration_sec":5}`)
+	expect("dropped", "auth:ok, chaos:dropped", keyA)
+	chaos(`{"fail_backend":true,"duration_sec":5}`)
+	expect("failed", "auth:ok, chaos:failed", keyA)
+	g.redis.Close()
+	g.do("POST", "/admin/chaos/recover", "", adminAuth)
+	expect("redis down", "auth:ok, chaos:off, ratelimit:unavailable", keyA)
 }

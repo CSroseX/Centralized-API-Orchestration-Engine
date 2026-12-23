@@ -13,12 +13,14 @@ type Recorder struct {
 	http.ResponseWriter
 	status       int
 	writeTimeout time.Duration
+	beforeHeader func(http.Header)
 }
 
 // NewRecorder wraps w. Each write gets writeTimeout to reach the client, so a
 // long stream may continue but a client that stops reading is cut off.
-func NewRecorder(w http.ResponseWriter, writeTimeout time.Duration) *Recorder {
-	return &Recorder{ResponseWriter: w, writeTimeout: writeTimeout}
+// beforeHeader can add headers just before they are sent.
+func NewRecorder(w http.ResponseWriter, writeTimeout time.Duration, beforeHeader func(http.Header)) *Recorder {
+	return &Recorder{ResponseWriter: w, writeTimeout: writeTimeout, beforeHeader: beforeHeader}
 }
 
 // ExtendDeadline restarts the write timeout.
@@ -36,6 +38,7 @@ func (rec *Recorder) WriteHeader(status int) {
 	// 1xx responses are followed by a final one.
 	if rec.status == 0 && status >= 200 {
 		rec.status = status
+		rec.beforeHeader(rec.Header())
 	}
 	rec.ResponseWriter.WriteHeader(status)
 }

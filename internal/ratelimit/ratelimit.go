@@ -14,6 +14,7 @@ import (
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/decisionlog"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/httpx"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/metrics"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/reqinfo"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tenant"
 )
 
@@ -103,8 +104,11 @@ func (l *Limiter) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		limit := l.limit
+		info := reqinfo.From(r.Context())
+		info.Begin()
 		res, err := l.take(r.Context(), t.ID, limit)
 		if err != nil {
+			info.End("ratelimit", "unavailable")
 			decisionlog.LogDecision(r, decisionlog.DecisionBlock, "Rate limiter unavailable", map[string]any{"error": err.Error()})
 			w.Header().Set("Retry-After", "5")
 			httpx.Error(w, http.StatusServiceUnavailable, "service_unavailable", "The gateway cannot check rate limits right now. Try again shortly.")
@@ -117,6 +121,7 @@ func (l *Limiter) Middleware(next http.Handler) http.Handler {
 		h.Set("X-RateLimit-Reset", ceilSeconds(res.untilFull)) // seconds until the bucket is full
 
 		if !res.allowed {
+			info.End("ratelimit", "blocked")
 			l.metrics.RateLimited(t.ID)
 			decisionlog.LogDecision(r, decisionlog.DecisionBlock, "Rate limit exceeded", map[string]any{"limit": limit.PerMinute})
 			h.Set("Retry-After", ceilSeconds(res.retryAfter))
@@ -125,6 +130,7 @@ func (l *Limiter) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		decisionlog.LogDecision(r, decisionlog.DecisionAllow, "Rate limit OK", map[string]any{"remaining": res.remaining})
+		info.End("ratelimit", "ok")
 		next.ServeHTTP(w, r)
 	})
 }
