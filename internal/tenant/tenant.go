@@ -24,6 +24,11 @@ var tenants = map[string]Tenant{
 	"sk_test_456": {ID: "tenantB", Name: "Tenant B"},
 }
 
+// WithContext attaches tenant to request context
+func WithContext(ctx context.Context, t *Tenant) context.Context {
+	return context.WithValue(ctx, tenantKey, t)
+}
+
 // FromContext returns tenant from request context
 func FromContext(ctx context.Context) (*Tenant, bool) {
 	t, ok := ctx.Value(tenantKey).(*Tenant)
