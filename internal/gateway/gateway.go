@@ -15,6 +15,7 @@ import (
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/middleware"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/proxy"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/ratelimit"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/reqinfo"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tenant"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/web"
 )
@@ -31,7 +32,6 @@ type Config struct {
 func New(cfg Config, rdb *redis.Client) http.Handler {
 	m := metrics.New()
 	mux := http.NewServeMux()
-	mux.Handle("/metrics", metricsHandler(m.Handler(), cfg.MetricsUsername, cfg.MetricsPassword))
 
 	analyticsEngine := analytics.NewAnalytics(rdb)
 	rl := ratelimit.NewRateLimiter(rdb, 5, time.Minute)
@@ -47,30 +47,42 @@ func New(cfg Config, rdb *redis.Client) http.Handler {
 					rl.Middleware(backend))))
 	}
 
-	router := proxy.NewRouter()
-	router.AddRoute("/users", secured(userHandler))
-	router.AddRoute("/orders", secured(orderHandler))
-	router.AddRoute("/admin/analytics", analytics.Handler(analyticsEngine))
+	// Every route is registered here. The route name, not the raw path, labels
+	// metrics, so unknown paths cannot create new time series.
+	handle := func(route string, h http.Handler) http.Handler {
+		labelled := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			reqinfo.From(r.Context()).Route = route
+			h.ServeHTTP(w, r)
+		})
+		mux.Handle(route, labelled)
+		return labelled
+	}
+	handleTree := func(route string, h http.Handler) {
+		mux.Handle(route+"/", handle(route, h))
+	}
 
-	mux.Handle("/", middleware.Logging(
+	handleTree("/users", secured(userHandler))
+	handleTree("/orders", secured(orderHandler))
+
+	handle("/admin/analytics", analytics.Handler(analyticsEngine))
+	handle("/admin/chaos", http.HandlerFunc(chaos.ChaosConfigHandler))
+	handle("/admin/chaos/recover", http.HandlerFunc(chaos.ChaosRecoverHandler))
+	handle("/admin/chaos/status", http.HandlerFunc(chaos.ChaosStatusHandler))
+	handle("/admin/chaos/enable", http.HandlerFunc(chaos.EnableHandler))
+	handle("/admin/chaos/disable", http.HandlerFunc(chaos.DisableHandler))
+	handle("/admin/metrics", http.HandlerFunc(m.JSONHandler))
+	handle("/metrics", metricsHandler(m.Handler(), cfg.MetricsUsername, cfg.MetricsPassword))
+
+	handle("/demo", http.HandlerFunc(web.Demo))
+	handle("/about", http.HandlerFunc(web.About))
+	handle("/health", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	}))
+
+	return middleware.Logging(
 		tenant.ResolutionMiddleware(
 			middleware.Metrics(m,
-				middleware.Tracing(router)))))
-
-	mux.HandleFunc("/admin/chaos", chaos.ChaosConfigHandler)
-	mux.HandleFunc("/admin/chaos/recover", chaos.ChaosRecoverHandler)
-	mux.HandleFunc("/admin/chaos/status", chaos.ChaosStatusHandler)
-	mux.HandleFunc("/admin/chaos/enable", chaos.EnableHandler)
-	mux.HandleFunc("/admin/chaos/disable", chaos.DisableHandler)
-	mux.HandleFunc("/admin/metrics", m.JSONHandler)
-
-	mux.HandleFunc("/demo", web.Demo)
-	mux.HandleFunc("/about", web.About)
-	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("ok"))
-	})
-	return mux
+				middleware.Tracing(mux))))
 }
 
 func basicAuth(handler http.Handler, username, password string) http.Handler {

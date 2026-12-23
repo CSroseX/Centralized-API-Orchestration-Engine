@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/metrics"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/reqinfo"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tenant"
 )
 
@@ -25,14 +26,15 @@ func Metrics(m *metrics.Metrics, next http.Handler) http.Handler {
 		start := time.Now()
 		sc := &statusCapture{ResponseWriter: w, statusCode: http.StatusOK}
 
-		next.ServeHTTP(sc, r)
+		info := &reqinfo.Info{Route: reqinfo.Unmatched}
+		next.ServeHTTP(sc, r.WithContext(reqinfo.NewContext(r.Context(), info)))
 
 		duration := time.Since(start)
 		tenantID := "unknown"
 		if t, ok := tenant.FromContext(r.Context()); ok {
 			tenantID = t.ID
 		}
-		m.Request(r.URL.Path, tenantID, sc.statusCode, duration)
+		m.Request(info.Route, tenantID, sc.statusCode, duration)
 		log.Printf("[METRIC] path=%s tenant=%s status=%d duration_ms=%d",
 			r.URL.Path, tenantID, sc.statusCode, duration.Milliseconds())
 	})

@@ -115,3 +115,27 @@ func TestAdminMetricsDuringTraffic(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestUnknownPathsShareOneMetricLabel(t *testing.T) {
+	g := newTestGateway(t, nil)
+	g.get("/no-such-page-1")
+	g.get("/users/some-user-id", keyA)
+	_, body := g.get("/admin/metrics", adminAuth)
+	for _, path := range []string{"no-such-page", "some-user-id"} {
+		if strings.Contains(body, path) {
+			t.Errorf("raw path %q used as a metric label", path)
+		}
+	}
+	if !strings.Contains(body, "unmatched") {
+		t.Error("unknown path not counted as unmatched")
+	}
+}
+
+func TestSimilarPathsAreNotRouted(t *testing.T) {
+	g := newTestGateway(t, nil)
+	for path, want := range map[string]int{"/usersfoo": 404, "/users/1": 200, "/users": 200} {
+		if res, _ := g.get(path, keyA); res.StatusCode != want {
+			t.Errorf("%s: got %d, want %d", path, res.StatusCode, want)
+		}
+	}
+}
