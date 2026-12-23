@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>API Gateway - Chaos Engineering Dashboard</title>
+
+<!-- Premium Font -->
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: 'Space Grotesk', sans-serif;
+  background: #111;
+  color: #f5f5f5;
+  min-height: 100vh;
+}
+
+/* Layout */
+.container {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 2rem;
+}
+
+.layout-columns {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+@media (max-width: 1024px) {
+  .layout-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Navbar */
+.navbar {
+  background: #000;
+  padding: 1rem 2rem;
+  border-bottom: 3px solid #3b82f6;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  box-shadow: 4px 4px 0 #3b82f6;
+}
+
+.navbar-brand {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: #fff;
+}
+
+.navbar-links {
+  display: flex;
+  gap: 2rem;
+}
+
+.nav-link {
+  color: #ccc;
+  text-decoration: none;
+  font-weight: 500;
+  border-bottom: 2px solid transparent;
+}
+
+.nav-link:hover {
+  color: #fff;
+  border-bottom: 2px solid #3b82f6;
+}
+
+.nav-link.active {
+  color: #3b82f6;
+  border-bottom: 2px solid #3b82f6;
+}
+
+.navbar-credit {
+  font-size: 0.875rem;
+  color: #aaa;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.navbar-credit span {
+  color: #3b82f6;
+  font-weight: 600;
+}
+
+.social-link {
+  color: #aaa;
+  text-decoration: none;
+  border: 2px solid #3b82f6;
+  padding: 0.25rem 0.75rem;
+  box-shadow: 3px 3px 0 #3b82f6;
+}
+
+.social-link:hover {
+  background: #3b82f6;
+  color: #000;
+}
+
+/* Card */
+.card {
+  background: #1a1a1a;
+  border: 3px solid #000;
+  padding: 1.5rem;
+  box-shadow: 4px 4px 0 #3b82f6;
+}
+
+.card-title {
+  font-weight: 700;
+  font-size: 1.1rem;
+  margin-bottom: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Buttons */
+.button-grid {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.button-grid.two-col {
+  grid-template-columns: 1fr 1fr;
+}
+
+button {
+  background: #fff;
+  color: #000;
+  border: 3px solid #000;
+  font-weight: 600;
+  padding: 1rem 1.25rem;
+  cursor: pointer;
+  box-shadow: 4px 4px 0 #000;
+  transition: transform 0.1s ease;
+  text-align: left;
+}
+
+button:hover {
+  transform: translate(-3px, -3px);
+}
+
+button.primary {
+  background: #3b82f6;
+  color: #fff;
+}
+
+button.danger {
+  background: #ef4444;
+  color: #fff;
+}
+
+button.secondary {
+  background: #fbbf24;
+  color: #000;
+}
+
+/* Metrics */
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1rem;
+}
+
+.metric-card {
+  background: #000;
+  border: 2px solid #3b82f6;
+  padding: 1rem;
+  box-shadow: 3px 3px 0 #3b82f6;
+}
+
+.metric-label {
+  font-size: 0.75rem;
+  color: #999;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.metric-value {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: #3b82f6;
+}
+
+/* Status Display */
+.status-display {
+  margin-top: 1.5rem;
+  padding: 1rem;
+  background: #000;
+  border: 2px solid #3b82f6;
+  font-family: 'Courier New', monospace;
+  white-space: pre-wrap;
+  overflow-y: auto;
+}
+
+/* ===================== */
+/* LOGS (WITH ANIMATION) */
+/* ===================== */
+
+.logs-container {
+  background: #1a1a1a;
+  border: 3px solid #000;
+  margin-top: 2rem;
+  box-shadow: 4px 4px 0 #3b82f6;
+}
+
+.logs-header {
+  padding: 0.75rem 1.5rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 2px solid #3b82f6;
+  cursor: pointer;
+}
+
+.logs-title {
+  font-weight: 700;
+}
+
+.logs-content {
+  padding: 1rem 1.5rem;
+  font-family: 'Courier New', monospace;
+  font-size: 0.85rem;
+
+  overflow: hidden;
+  max-height: 600px;
+  opacity: 1;
+  transition: max-height 0.35s ease, opacity 0.25s ease;
+}
+
+.logs-container.minimized .logs-content {
+  max-height: 0;
+  opacity: 0;
+}
+
+.logs-container.expanded .logs-content {
+  max-height: 600px;
+  opacity: 1;
+}
+
+.log-entry {
+  background: #000;
+  padding: 0.5rem;
+  margin-bottom: 0.25rem;
+  border-left: 4px solid #3b82f6;
+  white-space: pre-wrap;
+}
+
+.log-entry.success { border-left-color: #22c55e; }
+.log-entry.error { border-left-color: #ef4444; }
+
+.minimize-btn {
+  background: none;
+  border: none;
+  color: #fff;
+  cursor: pointer;
+  font-size: 1.2rem;
+}
+
+.guide-card h3 {
+  margin-top: 2rem;
+}
+.grafana-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.grafana-link {
+  display: inline-block;
+  background: #fff;
+  color: #000;
+  border: 3px solid #000;
+  padding: 0.9rem 1.2rem;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 4px 4px 0 #000;
+  transition: transform 0.1s ease;
+}
+
+.grafana-link:hover {
+  transform: translate(-3px, -3px);
+}
+
+</style>
+
+</head>
+<body>
+
+<div class="navbar">
+  <div class="navbar-brand">API Gateway Project</div>
+  <div class="navbar-links">
+    <a href="/about" class="nav-link">About</a>
+    <a href="/demo" class="nav-link active">Test</a>
+  </div>
+  <div class="navbar-credit">
+    Engineered by <span>Chitransh</span>
+    <a href="https://github.com/CSroseX/Centralized-API-Orchestration-Engine" target="_blank" class="social-link">GitHub</a>
+    <a href="https://www.linkedin.com/in/chitranshatlkdin/" target="_blank" class="social-link">LinkedIn</a>
+  </div>
+</div>
+
+<div class="container">
+        <div class="layout-columns">
+            <!-- LEFT COLUMN: Load Generation, Chaos, Attack, Control -->
+            <div class="left-column">
+				<div class="card grafana-card">
+				    <div class="card-title">
+				        See Live Metrics in Grafana Dashboard (Metrics may be delayed due to Render.com free-tier cold starts)
+				    </div>
+				    <a
+				        href="https://csrosex.grafana.net/public-dashboards/3c2996c1426f4726bbd53f729b5c2a2c"
+				        target="_blank"
+				        rel="noopener noreferrer"
+				        class="grafana-link"
+				    >
+				        Open Grafana Dashboard
+				    </a>
+				</div>
+                <div class="card">
+                    <div class="card-title">
+                        <span class="icon">📊</span>
+                        Load Generation
+                    </div>
+                    <div class="button-grid two-col">
+                        <button class="secondary" onclick="loadTest(100)">
+                            <span>⚡</span>
+                            100 req/sec (10s)
+                        </button>
+                        <button class="secondary" onclick="loadTest(500)">
+                            <span>🚀</span>
+                            500 req/sec (5s)
+                        </button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-title">
+                        <span class="icon">⚡</span>
+                        Chaos Injection <span style="font-size: 0.75rem; color: #9ca3af;">(auto-recovers in 30s)</span>
+                    </div>
+                    <div class="button-grid">
+                        <button class="danger" onclick="injectBackendFailure()">
+                            <span>💥</span>
+                            Backend Failure (100% errors)
+                        </button>
+                        <button class="danger" onclick="injectLatency()">
+                            <span>🐌</span>
+                            2-Second Latency
+                        </button>
+                        <button class="danger" onclick="injectDropRate()">
+                            <span>🚫</span>
+                            Drop 30% Requests
+                        </button>
+                        <button class="danger" onclick="injectCombined()">
+                            <span>🌪️</span>
+                            Combined Chaos
+                        </button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-title">
+                        <span class="icon">🔓</span>
+                        Attack Scenarios
+                    </div>
+                    <div class="button-grid">
+                        <button onclick="invalidKeyAttack()">
+                            <span>🔑</span>
+                            Invalid API Key Storm
+                        </button>
+                        <button onclick="ratelimitTest()">
+                            <span>⚡</span>
+                            Rate Limit Burst Test
+                        </button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-title">
+                        <span class="icon">✅</span>
+                        System Control
+                    </div>
+                    <div class="button-grid two-col">
+                        <button class="primary" onclick="recover()">
+                            <span>🔄</span>
+                            Recover System
+                        </button>
+                        <button class="primary" onclick="checkStatus()">
+                            <span>📋</span>
+                            Check Status
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RIGHT COLUMN: Live Metrics, Getting Started Guide -->
+            <div class="right-column">
+                <div class="card">
+                    <div class="card-title">
+                        <span class="icon">📈</span>
+                        Live Metrics
+                    </div>
+                    <div class="metrics-grid">
+                        <div class="metric-card">
+                            <div class="metric-label">System Status</div>
+                            <div class="metric-value" id="status-val">Loading...</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-label">Total Requests</div>
+                            <div class="metric-value" id="total-req">--</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-label">Dropped Requests</div>
+                            <div class="metric-value" id="dropped-req">--</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-label">Failed Requests</div>
+                            <div class="metric-value" id="failed-req">--</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card guide-card">
+                    <div class="card-title">
+                        <span class="icon">📖</span>
+                        Getting Started Guide
+                    </div>
+                    
+                    <h3>What is this?</h3>
+                    <ul>
+                        <li>A chaos engineering dashboard for testing API Gateway resilience</li>
+                        <li>Inject failures, monitor metrics, and observe system behavior in real-time</li>
+                        <li>All metrics are sent to Grafana Cloud for visualization</li>
+                    </ul>
+
+                    <h3>How to use</h3>
+                    <ul>
+                        <li><strong>Load Generation:</strong> Send test traffic to your API</li>
+                        <li><strong>Chaos Injection:</strong> Simulate failures (auto-recovers in 30 seconds)</li>
+                        <li><strong>Attack Scenarios:</strong> Test security and rate limiting</li>
+                        <li><strong>Recovery:</strong> Manually restore normal operations</li>
+                    </ul>
+
+                    <h3>Key Features</h3>
+                    <ul>
+                        <li>Live metrics update every 2 seconds</li>
+                        <li>Real-time logs visible at the bottom</li>
+                        <li>All chaos effects auto-recover after 30 seconds</li>
+                        <li>Metrics visible in Grafana Cloud dashboard</li>
+                    </ul>
+
+                    <h3>Important Notes</h3>
+                    <ul>
+                        <li>Service may sleep after inactivity (Render free tier)</li>
+                        <li>First request after sleep takes 30-60 seconds</li>
+                        <li>Rate limit: 5 requests per minute per tenant</li>
+                        <li>Check bottom logs for real-time activity</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- FULL WIDTH: Status Display -->
+        <div id="status"></div>
+
+        <div class="logs-container expanded" id="logsContainer">
+            <div class="logs-header" onclick="toggleLogs()">
+                <div class="logs-title">
+                    <span>📝</span>
+                    Activity Logs
+                </div>
+                <button class="minimize-btn" onclick="event.stopPropagation(); toggleLogs()">−</button>
+            </div>
+            <div class="logs-content" id="logsContent"></div>
+        </div>
+    </div>
+
+<script>
+        const API_URL = window.location.origin;
+        const VALID_KEY = "sk_test_123";
+        let logs = [];
+
+        function addLog(message, type = "info") {
+            const timestamp = new Date().toLocaleTimeString();
+            logs.push({ time: timestamp, message, type });
+            if (logs.length > 100) logs.shift();
+            updateLogsDisplay();
+        }
+
+        function updateLogsDisplay() {
+            const container = document.getElementById("logsContent");
+            container.innerHTML = logs.map(log => 
+                '<div class="log-entry ' + log.type + '">' +
+                    '<span class="log-time">' + log.time + '</span> ' + log.message +
+                '</div>'
+            ).join('');
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function toggleLogs() {
+            const container = document.getElementById("logsContainer");
+            container.classList.toggle("minimized");
+            container.classList.toggle("expanded");
+            const btn = container.querySelector(".minimize-btn");
+            btn.textContent = container.classList.contains("minimized") ? "□" : "−";
+        }
+
+        function showStatus(message, type = "info") {
+            const statusDiv = document.getElementById("status");
+            if (!statusDiv.querySelector('.status-display')) {
+                const div = document.createElement('div');
+                div.className = 'status-display';
+                statusDiv.appendChild(div);
+            }
+            const display = statusDiv.querySelector('.status-display');
+            display.textContent = message;
+            display.className = 'status-display ' + type;
+            addLog(message, type);
+        }
+
+        async function apiCall(endpoint, method = "GET", body = null, headers = {}, silent = false) {
+            try {
+                const opts = {
+                    method,
+                    headers: {
+                        "Content-Type": "application/json",
+                        ...headers
+                    }
+                };
+                if (body) opts.body = JSON.stringify(body);
+
+                if (!silent) addLog(method + " " + endpoint, "info");
+                const res = await fetch(API_URL + endpoint, opts);
+                const data = await res.json();
+                if (!silent) addLog(method + " " + endpoint + " → " + res.status, res.status >= 200 && res.status < 300 ? "success" : "error");
+                return { status: res.status, data };
+            } catch (err) {
+                if (!silent) addLog("Request failed: " + err.message, "error");
+                return { error: err.message };
+            }
+        }
+
+        async function loadTest(rps) {
+            showStatus('Sending ' + rps + ' req/sec for 10 seconds...', "info");
+            const duration = 10000;
+            const startTime = Date.now();
+            let sent = 0;
+
+            const timer = setInterval(async () => {
+                if (Date.now() - startTime > duration) {
+                    clearInterval(timer);
+                    showStatus('Load test complete: ' + sent + ' requests sent', "success");
+                    return;
+                }
+
+                for (let i = 0; i < rps / 10; i++) {
+                    sent++;
+                    apiCall("/users", "GET", null, { "X-API-Key": VALID_KEY }, true).catch(() => {});
+                }
+            }, 100);
+        }
+
+        async function injectBackendFailure() {
+            await apiCall("/admin/chaos", "POST", {
+                fail_backend: true,
+                slow_ms: 0,
+                drop_percent: 0,
+                duration_sec: 30
+            });
+            showStatus("Backend failure injected - all requests return 503 for 30s", "error");
+        }
+
+        async function injectLatency() {
+            await apiCall("/admin/chaos", "POST", {
+                fail_backend: false,
+                slow_ms: 2000,
+                drop_percent: 0,
+                duration_sec: 30
+            });
+            showStatus("2-second latency injected for 30s", "error");
+        }
+
+        async function injectDropRate() {
+            await apiCall("/admin/chaos", "POST", {
+                fail_backend: false,
+                slow_ms: 0,
+                drop_percent: 30,
+                duration_sec: 30
+            });
+            showStatus("30% drop rate injected for 30s", "error");
+        }
+
+        async function injectCombined() {
+            await apiCall("/admin/chaos", "POST", {
+                fail_backend: false,
+                slow_ms: 1000,
+                drop_percent: 20,
+                duration_sec: 30
+            });
+            showStatus("Combined chaos: 1s latency + 20% drops for 30s", "error");
+        }
+
+        async function invalidKeyAttack() {
+            showStatus("Sending 50 requests with invalid key...", "info");
+            for (let i = 0; i < 50; i++) {
+                apiCall("/users", "GET", null, { "X-API-Key": "invalid_key_" + i }, true).catch(() => {});
+            }
+            showStatus("Invalid key storm complete - check Grafana for 401 spike", "success");
+        }
+
+        async function ratelimitTest() {
+            showStatus("Rate limit burst (500 req/sec for 5s)...", "info");
+            await loadTest(500);
+        }
+
+        async function recover() {
+            await apiCall("/admin/chaos/recover", "POST");
+            showStatus("System recovered - all chaos disabled", "success");
+            setTimeout(() => checkStatus(), 1000);
+        }
+
+        async function checkStatus() {
+            const res = await apiCall("/admin/chaos/status", "GET");
+            if (res.data) {
+                const cfg = res.data.config || {};
+                const stats = res.data.stats || {};
+                let msg = "CHAOS STATUS:-\n";
+                msg += "Enabled: " + (res.data.enabled ? "YES" : "NO") + "\n";
+                msg += "Failures: " + (cfg.ErrorRate || 0) + "%\n";
+                msg += "Drops: " + (cfg.DropRate || 0) + "%\n";
+                msg += "Latency: " + (cfg.Delay || 0) + "ns\n";
+                msg += "\nSTATS:\n";
+                msg += "Total Requests: " + (stats.TotalRequests || 0) + "\n";
+                msg += "Dropped: " + (stats.DroppedRequests || 0) + "\n";
+                msg += "Failed: " + (stats.FailedRequests || 0);
+                showStatus(msg, "info");
+            }
+        }
+
+        async function refreshMetrics() {
+            const res = await apiCall("/admin/metrics", "GET", null, {}, true);
+            if (res.data) {
+                const stats = res.data.stats || {};
+                document.getElementById("status-val").textContent = res.data.enabled ? "CHAOS ACTIVE" : "NORMAL";
+                document.getElementById("total-req").textContent = stats.TotalRequests || 0;
+                document.getElementById("dropped-req").textContent = stats.DroppedRequests || 0;
+                document.getElementById("failed-req").textContent = stats.FailedRequests || 0;
+            }
+        }
+
+        setInterval(refreshMetrics, 2000);
+        checkStatus();
+        addLog("Dashboard initialized - ready for chaos engineering", "success");
+    </script>
+</body>
+</html>
