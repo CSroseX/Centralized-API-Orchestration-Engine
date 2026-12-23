@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/analytics"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/chaos"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/metrics"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/middleware"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/proxy"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/ratelimit"
@@ -29,8 +29,9 @@ type Config struct {
 
 // New builds the complete gateway handler.
 func New(cfg Config, rdb *redis.Client) http.Handler {
+	m := metrics.New()
 	mux := http.NewServeMux()
-	mux.Handle("/metrics", metricsHandler(cfg.MetricsUsername, cfg.MetricsPassword))
+	mux.Handle("/metrics", metricsHandler(m.Handler(), cfg.MetricsUsername, cfg.MetricsPassword))
 
 	analyticsEngine := analytics.NewAnalytics(rdb)
 	rl := ratelimit.NewRateLimiter(rdb, 5, time.Minute)
@@ -53,7 +54,7 @@ func New(cfg Config, rdb *redis.Client) http.Handler {
 
 	mux.Handle("/", middleware.Logging(
 		tenant.ResolutionMiddleware(
-			middleware.Metrics(
+			middleware.Metrics(m,
 				middleware.Tracing(router)))))
 
 	mux.HandleFunc("/admin/chaos", chaos.ChaosConfigHandler)
@@ -61,7 +62,7 @@ func New(cfg Config, rdb *redis.Client) http.Handler {
 	mux.HandleFunc("/admin/chaos/status", chaos.ChaosStatusHandler)
 	mux.HandleFunc("/admin/chaos/enable", chaos.EnableHandler)
 	mux.HandleFunc("/admin/chaos/disable", chaos.DisableHandler)
-	mux.HandleFunc("/admin/metrics", middleware.MetricsHandler)
+	mux.HandleFunc("/admin/metrics", m.JSONHandler)
 
 	mux.HandleFunc("/demo", web.Demo)
 	mux.HandleFunc("/about", web.About)
@@ -90,10 +91,10 @@ func basicAuth(handler http.Handler, username, password string) http.Handler {
 
 // metricsHandler protects the Prometheus endpoint with basic auth. With no
 // password configured the endpoint is disabled; there is no default password.
-func metricsHandler(username, password string) http.Handler {
+func metricsHandler(handler http.Handler, username, password string) http.Handler {
 	if password == "" {
 		log.Println("METRICS_PASSWORD is not set: /metrics is disabled")
 		return http.NotFoundHandler()
 	}
-	return basicAuth(promhttp.Handler(), username, password)
+	return basicAuth(handler, username, password)
 }

@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/metrics"
 )
 
 func TestMetricsHandler(t *testing.T) {
@@ -28,7 +30,7 @@ func TestMetricsHandler(t *testing.T) {
 				req.SetBasicAuth(tt.user, tt.pass)
 			}
 			rec := httptest.NewRecorder()
-			metricsHandler("grafana", tt.configured).ServeHTTP(rec, req)
+			metricsHandler(metrics.New().Handler(), "grafana", tt.configured).ServeHTTP(rec, req)
 			if rec.Code != tt.want {
 				t.Errorf("expected status %d, got %d", tt.want, rec.Code)
 			}

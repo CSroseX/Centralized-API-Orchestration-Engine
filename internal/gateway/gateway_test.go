@@ -1,17 +1,23 @@
 package gateway
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 )
 
-const demoKey = "sk_test_123"
+const (
+	demoKey   = "sk_test_123"
+	keyA      = "X-API-Key: " + demoKey
+	adminAuth = "Authorization: Bearer test-admin-token"
+)
 
 // testGateway is a complete gateway on a real port, with a fake Redis and backend.
 type testGateway struct {
@@ -88,4 +94,24 @@ func TestProxiesAuthenticatedRequest(t *testing.T) {
 		res, body := g.get(path)
 		wantStatus(t, res, body, 200)
 	}
+}
+
+// Reading metrics while requests are recorded used to crash the process.
+func TestAdminMetricsDuringTraffic(t *testing.T) {
+	g := newTestGateway(t, nil)
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 50; j++ {
+				if i%2 == 0 {
+					g.get("/admin/metrics", adminAuth)
+				} else {
+					g.get(fmt.Sprintf("/users/%d-%d", i, j), keyA)
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }
