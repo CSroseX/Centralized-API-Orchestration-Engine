@@ -2,7 +2,7 @@ package gateway
 
 import (
 	"crypto/subtle"
-	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -55,7 +55,7 @@ func only(method string, next http.Handler) http.Handler {
 // password configured the endpoint is disabled; there is no default password.
 func metricsHandler(next http.Handler, username, password string) http.Handler {
 	if password == "" {
-		log.Println("METRICS_PASSWORD is not set: /metrics is disabled")
+		slog.Info("METRICS_PASSWORD is not set: /metrics is disabled")
 		return http.NotFoundHandler()
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

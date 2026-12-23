@@ -2,11 +2,14 @@ package gateway
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +26,11 @@ const (
 	keyA      = "X-API-Key: " + demoKey
 	adminAuth = "Authorization: Bearer test-admin-token"
 )
+
+func TestMain(m *testing.M) {
+	slog.SetDefault(slog.New(slog.DiscardHandler)) // keep test output readable
+	os.Exit(m.Run())
+}
 
 // testGateway is a complete gateway on a real port, with a fake Redis and backend.
 type testGateway struct {
@@ -326,5 +334,61 @@ func TestAnalyticsIsLimitedToOneTenant(t *testing.T) {
 		if strings.HasPrefix(key, "analytics:") && g.redis.TTL(key) == 0 {
 			t.Errorf("%s never expires", key)
 		}
+	}
+}
+
+type lockedBuffer struct {
+	mu sync.Mutex
+	bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.Buffer.Write(p)
+}
+
+func TestDecisionLogTenantCannotBeSpoofed(t *testing.T) {
+	var logs lockedBuffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	g := newTestGateway(t, nil)
+	g.get("/users", keyA, "X-Tenant-ID: victim-corp")
+	g.get("/users", "X-Tenant-ID: victim-corp")
+	time.Sleep(50 * time.Millisecond)
+	logs.mu.Lock()
+	defer logs.mu.Unlock()
+	if strings.Contains(logs.String(), "victim-corp") {
+		t.Error("client header logged as the tenant")
+	}
+	if !strings.Contains(logs.String(), `"tenant":"tenantA"`) {
+		t.Error("real tenant not logged")
+	}
+}
+
+func TestRequestID(t *testing.T) {
+	var atBackend string
+	g := newTestGateway(t, func(w http.ResponseWriter, r *http.Request) { atBackend = r.Header.Get("X-Request-ID") })
+	for sent, keep := range map[string]bool{"": false, "abc-123": true, "bad id with spaces": false} {
+		res, _ := g.get("/users", keyA, "X-Request-ID: "+sent)
+		got := res.Header.Get("X-Request-ID")
+		if got == "" || got != atBackend || (got == sent) != keep {
+			t.Errorf("sent %q: client got %q, backend got %q", sent, got, atBackend)
+		}
+	}
+}
+
+func TestHeadersSentToBackend(t *testing.T) {
+	var got http.Header
+	g := newTestGateway(t, func(w http.ResponseWriter, r *http.Request) { got = r.Header.Clone() })
+	g.get("/users", keyA, "X-Tenant-ID: victim-corp", "X-Forwarded-For: 6.6.6.6")
+	if got.Get("X-API-Key") != "" {
+		t.Error("API key forwarded")
+	}
+	if got.Get("X-Tenant-ID") != "tenantA" {
+		t.Errorf("tenant header %q", got.Get("X-Tenant-ID"))
+	}
+	if strings.Contains(got.Get("X-Forwarded-For"), "6.6.6.6") {
+		t.Errorf("client-sent X-Forwarded-For kept: %q", got.Get("X-Forwarded-For"))
 	}
 }

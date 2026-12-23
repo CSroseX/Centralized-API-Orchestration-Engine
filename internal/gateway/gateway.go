@@ -2,7 +2,7 @@
 package gateway
 
 import (
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
@@ -103,7 +103,7 @@ func New(cfg config.Config, rdb *redis.Client) *Gateway {
 func readyHandler(rdb *redis.Client) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := rdb.Ping(r.Context()).Err(); err != nil {
-			log.Printf("not ready: redis: %v", err)
+			slog.Error("not ready", "redis_error", err)
 			httpx.Error(w, http.StatusServiceUnavailable, "not_ready", "Redis is not reachable.")
 			return
 		}

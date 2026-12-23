@@ -3,7 +3,7 @@ package analytics
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -95,10 +95,10 @@ func (a *Analytics) writeBatch(first event) {
 	}
 	if err := a.write(batch); err != nil {
 		a.lost.Add(int64(len(batch)))
-		log.Printf("analytics: could not write: %v", err)
+		slog.Error("analytics write failed", "error", err)
 	}
 	if lost := a.lost.Swap(0); lost > 0 {
-		log.Printf("analytics: %d events lost", lost)
+		slog.Warn("analytics events lost", "count", lost)
 	}
 }
 

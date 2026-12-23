@@ -1,7 +1,7 @@
 package analytics
 
 import (
-	"log"
+	"log/slog"
 	"net/http"
 
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/httpx"
@@ -22,7 +22,7 @@ func (a *Analytics) Handler(tenantExists func(id string) bool) http.HandlerFunc 
 		}
 		stats, err := a.Fetch(r.Context(), tenantID)
 		if err != nil {
-			log.Printf("analytics: could not read: %v", err)
+			slog.Error("analytics read failed", "error", err)
 			httpx.Error(w, http.StatusServiceUnavailable, "service_unavailable", "Analytics storage is not reachable.")
 			return
 		}

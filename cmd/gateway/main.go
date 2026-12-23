@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -18,15 +18,17 @@ import (
 )
 
 func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 	if err := run(); err != nil {
-		log.Fatal(err)
+		slog.Error("gateway stopped", "error", err)
+		os.Exit(1)
 	}
 }
 
 func run() error {
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
-		return fmt.Errorf("invalid configuration:\n%w", err)
+		return fmt.Errorf("invalid configuration: %w", err)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -45,7 +47,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	log.Printf("API gateway listening on port %s", cfg.Port)
+	slog.Info("gateway listening", "port", cfg.Port)
 	return gateway.Serve(ctx, listener, gw)
 }
 
@@ -56,6 +58,6 @@ func startMockService(addr, path, body string) {
 		w.Write([]byte(body))
 	})
 	if err := http.ListenAndServe(addr, mux); err != nil {
-		log.Printf("mock service on %s: %v", addr, err)
+		slog.Error("mock service stopped", "address", addr, "error", err)
 	}
 }

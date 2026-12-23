@@ -4,7 +4,7 @@ package proxy
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/httpx"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/reqinfo"
 )
 
 // statusClientClosedRequest is nginx's code for "the client left first". The
@@ -26,10 +27,20 @@ func New(target *url.URL, timeout time.Duration) http.Handler {
 	transport.ResponseHeaderTimeout = timeout
 	transport.MaxIdleConnsPerHost = 100 // the default of 2 reconnects constantly under load
 
-	p := httputil.NewSingleHostReverseProxy(target)
-	p.Transport = transport
-	p.ErrorHandler = handleError
-	return p
+	return &httputil.ReverseProxy{
+		Transport:    transport,
+		ErrorHandler: handleError,
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			// Rewrite drops the client's own X-Forwarded-* headers first.
+			pr.SetXForwarded()
+			// The backend learns who is calling from the gateway, not the client.
+			info := reqinfo.From(pr.In.Context())
+			pr.Out.Header.Del("X-API-Key")
+			pr.Out.Header.Set("X-Tenant-ID", info.TenantID)
+			pr.Out.Header.Set("X-Request-ID", info.ID)
+		},
+	}
 }
 
 func handleError(w http.ResponseWriter, r *http.Request, err error) {
@@ -41,10 +52,10 @@ func handleError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, context.Canceled):
 		w.WriteHeader(statusClientClosedRequest)
 	case errors.As(err, &netErr) && netErr.Timeout():
-		log.Printf("backend timeout: %v", err)
+		slog.Error("backend timeout", "error", err)
 		httpx.Error(w, http.StatusGatewayTimeout, "backend_timeout", "The backend took too long to answer.")
 	default:
-		log.Printf("backend error: %v", err)
+		slog.Error("backend error", "error", err)
 		httpx.Error(w, http.StatusBadGateway, "backend_unavailable", "The backend is not reachable.")
 	}
 }

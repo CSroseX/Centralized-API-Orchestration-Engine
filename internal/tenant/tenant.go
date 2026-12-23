@@ -72,9 +72,7 @@ func Middleware(next http.Handler) http.Handler {
 		ctx := WithContext(r.Context(), &tenant)
 		r = r.WithContext(ctx)
 
-		decisionlog.LogDecision(r, decisionlog.DecisionAllow, "API Key valid", map[string]any{
-			"tenant": tenant.ID,
-		})
+		decisionlog.LogDecision(r, decisionlog.DecisionAllow, "API Key valid", nil)
 
 		next.ServeHTTP(w, r)
 	})

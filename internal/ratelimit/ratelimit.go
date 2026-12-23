@@ -67,16 +67,14 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 		}
 		if allowed == 0 {
 			decisionlog.LogDecision(r, decisionlog.DecisionBlock, "Rate limit exceeded", map[string]any{
-				"tenant": t.ID,
-				"limit":  rl.limit,
+				"limit": rl.limit,
 			})
 			http.Error(w, "Rate limit exceeded", http.StatusTooManyRequests)
 			return
 		}
 
 		decisionlog.LogDecision(r, decisionlog.DecisionAllow, "Rate limit OK", map[string]any{
-			"tenant": t.ID,
-			"limit":  rl.limit,
+			"limit": rl.limit,
 		})
 
 		next.ServeHTTP(w, r)
