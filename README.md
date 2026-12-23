@@ -59,7 +59,7 @@ curl -i -H "X-API-Key: sk_test_123" http://localhost:8080/users
 | Endpoint | Access | Purpose |
 | --- | --- | --- |
 | `/users`, `/orders` and paths below them | API key | Forwarded to a backend |
-| `GET /demo`, `GET /about` | Public | Demo and architecture pages |
+| `GET /demo`, `GET /about` | Public | Demo and architecture pages. `/` redirects to the demo, whose buttons need `DEMO_MODE=true` |
 | `GET /health` | Public | Is the process up? |
 | `GET /ready` | Public | Can it serve traffic? Checks Redis |
 | `POST /admin/chaos` | Admin token | Start chaos. In demo mode, visitors may start short bursts |

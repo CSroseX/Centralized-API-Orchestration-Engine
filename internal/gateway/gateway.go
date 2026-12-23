@@ -90,8 +90,10 @@ func New(cfg config.Config, rdb *redis.Client) *Gateway {
 	handle("/admin/metrics", only("GET", admin(m.JSONHandler)))
 	handle("/metrics", metricsHandler(m.Handler(), cfg.MetricsUsername, cfg.MetricsPassword))
 
-	handle("/demo", http.HandlerFunc(web.Demo))
-	handle("/about", http.HandlerFunc(web.About))
+	handle("/demo", only("GET", http.HandlerFunc(web.Demo)))
+	handle("/about", only("GET", http.HandlerFunc(web.About)))
+	mux.Handle("/{$}", only("GET", http.RedirectHandler("/demo", http.StatusFound)))
+	mux.HandleFunc("/", notFound) // keeps the "unmatched" route label
 	handle("/health", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
 	}))

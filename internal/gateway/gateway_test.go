@@ -218,6 +218,37 @@ func TestAdminEndpointsAreOffWithoutToken(t *testing.T) {
 	}
 }
 
+func TestUnknownAndDisabledPathsAnswerJSON(t *testing.T) {
+	g := newTestGateway(t, nil, func(c *config.Config) { c.AdminToken = "" })
+	for _, path := range []string{"/nope", "/usersfoo", "/admin/metrics", "/metrics"} {
+		res, body := g.get(path)
+		wantStatus(t, res, body, 404)
+		var e struct{ Error, Message string }
+		if err := json.Unmarshal([]byte(body), &e); err != nil || e.Error != "not_found" || e.Message == "" {
+			t.Errorf("%s: got %q, want a JSON error", path, body)
+		}
+	}
+}
+
+func TestRootRedirectsToDemo(t *testing.T) {
+	g := newTestGateway(t, nil)
+	res, body := g.get("/")
+	wantStatus(t, res, body, 200)
+	if res.Request.URL.Path != "/demo" {
+		t.Errorf("/ led to %s, want /demo", res.Request.URL.Path)
+	}
+}
+
+func TestPagesAnswerHead(t *testing.T) {
+	g := newTestGateway(t, nil)
+	for _, path := range []string{"/", "/demo", "/about"} {
+		res, body := g.do("HEAD", path, "")
+		wantStatus(t, res, body, 200)
+		res, body = g.do("POST", path, "")
+		wantStatus(t, res, body, 405)
+	}
+}
+
 func TestPublicChaosIsCapped(t *testing.T) {
 	g := newTestGateway(t, nil, func(c *config.Config) { c.DemoMode = true })
 	for _, body := range []string{

@@ -15,7 +15,7 @@ func equal(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []by
 // configured the endpoint is disabled; there is no default token.
 func adminOnly(token string, next http.Handler) http.Handler {
 	if token == "" {
-		return http.NotFoundHandler()
+		return http.HandlerFunc(notFound)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -39,10 +39,16 @@ func publicOr(admin, public http.Handler) http.Handler {
 	})
 }
 
-// only rejects other HTTP methods.
+// notFound answers unknown paths and disabled endpoints alike.
+func notFound(w http.ResponseWriter, _ *http.Request) {
+	httpx.Error(w, http.StatusNotFound, "not_found", "There is nothing at this address.")
+}
+
+// only rejects other HTTP methods. GET includes HEAD, which link previews and
+// uptime checks send.
 func only(method string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != method {
+		if r.Method != method && !(method == http.MethodGet && r.Method == http.MethodHead) {
 			w.Header().Set("Allow", method)
 			httpx.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "Use "+method+".")
 			return
@@ -56,7 +62,7 @@ func only(method string, next http.Handler) http.Handler {
 func metricsHandler(next http.Handler, username, password string) http.Handler {
 	if password == "" {
 		slog.Info("METRICS_PASSWORD is not set: /metrics is disabled")
-		return http.NotFoundHandler()
+		return http.HandlerFunc(notFound)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, pass, ok := r.BasicAuth()
