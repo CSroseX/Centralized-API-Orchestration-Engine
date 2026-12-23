@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API Gateway in Go: good requests pass, bad ones stop</title>
+<meta name="description" content="An API gateway written in Go. It checks keys, limits traffic per customer, survives faults, and shows its reasons. Try the live demo.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2300509e'/><path d='M4 16h24M19 7l9 9-9 9' stroke='%23fff' stroke-width='4' fill='none'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800;900&display=swap" rel="stylesheet">
+<!-- Without GSAP the page still works; the pictures just stay still. -->
+<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/gsap.min.js" integrity="sha384-3vCAhD+a3BOliP3QqjQINn6ZWiZxoqu0WFxX5ZQZgqekDZuSb1mJBrrLMmu94H8f" crossorigin="anonymous"></script>
+<script>
+// Hide the hero until it fades in, but never for long, and never when motion is unwanted.
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) { document.documentElement.classList.add("wait"); setTimeout(() => document.documentElement.classList.remove("wait"), 1500); }
+</script>
+<style>
+:root {
+  --sign: #00509e; --sign-deep: #003e7c; --hazard: #ffc60a; --ink: #14202b; --ink-2: #46545f;
+  --page: #eef2f5; --surface: #fff; --line: #c3ccd4; --asphalt: #222b33;
+  --ok: #08733f; --stop: #a84600; --broken: #c01f1f;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; scroll-padding-top: 68px; }
+body { background: var(--page); color: var(--ink); font: 400 18px/1.5 Overpass, "Segoe UI", system-ui, sans-serif; overflow-x: clip; }
+::selection { background: var(--hazard); color: var(--ink); }
+a { color: inherit; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--hazard); outline-offset: 3px; }
+.wrap { max-width: 1520px; margin: 0 auto; padding-inline: clamp(18px, 4vw, 64px); }
+.i { width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* Bar */
+.bar { position: sticky; top: 0; z-index: 10; background: var(--sign); color: #fff; }
+.bar .wrap { display: flex; align-items: center; gap: clamp(14px, 2.4vw, 34px); height: 68px; }
+.brand { display: flex; align-items: center; gap: 11px; font-weight: 800; font-size: 20px; text-decoration: none; white-space: nowrap; }
+.id { display: flex; align-items: center; gap: 14px; margin-right: auto; position: relative; }
+.brand svg { width: 32px; height: 32px; }
+.bar nav a { text-decoration: none; font-weight: 600; font-size: 17px; }
+.bar nav { display: flex; gap: clamp(14px, 2vw, 30px); }
+.bar nav a:hover { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px; }
+.go { display: inline-flex; align-items: center; gap: 10px; background: var(--hazard); color: var(--ink); font-weight: 800; text-decoration: none; border-radius: 8px; padding: 11px 20px 9px; white-space: nowrap; transition: background-color .2s, transform .2s var(--ease); }
+.go:hover { background: #ffd64d; }
+.go .i { transition: transform .25s var(--ease); }
+.go:hover .i, .giant:hover .i, .watch:hover .i { transform: translateX(5px); }
+
+.by { font-size: 15px; font-weight: 600; white-space: nowrap; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.by:hover { text-decoration-thickness: 2px; }
+.wait .hero .fade, .wait #scene { opacity: 0; }
+
+/* Hero: a motorway sign you can drive into */
+.hero { position: relative; background: var(--sign); color: #fff; overflow: hidden; min-height: min(calc(100svh - 68px), 860px); display: flex; }
+.hero .wrap { width: 100%; padding-block: clamp(34px, 6.5vh, 80px) 40px; position: relative; z-index: 1; pointer-events: none; }
+.hero .wrap > * { pointer-events: auto; }
+.hero h1 { font-size: clamp(42px, 5.9vw, 96px); line-height: 1; font-weight: 900; letter-spacing: -.028em; width: fit-content; }
+.hero h1 span { display: block; }
+.giant { display: inline-flex; align-items: center; gap: .16em; color: var(--hazard); text-decoration: underline; text-decoration-thickness: .06em; text-underline-offset: .11em; }
+.giant .i { width: .82em; height: .82em; stroke-width: 3; transition: transform .25s var(--ease); }
+.hero p { max-width: 33em; font-size: clamp(18px, 1.4vw, 22px); line-height: 1.42; margin-top: clamp(20px, 3.4vh, 34px); }
+.hero .links { display: flex; flex-wrap: wrap; gap: 12px 26px; align-items: center; margin-top: 26px; }
+.plain { font-weight: 600; text-underline-offset: 5px; }
+#scene { position: absolute; right: 0; bottom: 0; height: 100%; width: 100%; }
+.note { position: absolute; right: clamp(18px, 4vw, 64px); bottom: 14px; z-index: 2; font-size: 15px; background: var(--sign-deep); padding: 5px 12px 3px; border-radius: 6px; }
+.note a { color: var(--hazard); font-weight: 600; text-underline-offset: 3px; }
+
+h2 { font-size: clamp(34px, 4vw, 64px); line-height: 1.04; font-weight: 900; letter-spacing: -.025em; text-wrap: balance; }
+.lead { font-size: clamp(18px, 1.35vw, 21px); color: var(--ink-2); max-width: 50em; margin-top: 16px; }
+
+/* Features, each with the decision behind it */
+#features { padding-block: clamp(64px, 10vh, 120px); }
+.rows { margin-top: clamp(30px, 5vh, 56px); list-style: none; }
+.rows li { display: grid; grid-template-columns: 76px minmax(0, 1fr) minmax(0, 1.15fr) 250px; gap: 10px clamp(18px, 2.6vw, 44px); align-items: center; padding-block: 26px; border-top: 1px solid var(--line); }
+.rows li:last-child { border-bottom: 1px solid var(--line); }
+.plate { width: 72px; height: 72px; border-radius: 12px; background: var(--sign); color: #fff; display: grid; place-items: center; }
+.plate .i { width: 36px; height: 36px; stroke-width: 1.8; }
+.plate.fault { background: var(--hazard); color: var(--ink); }
+.rows h3 { font-size: clamp(22px, 1.75vw, 28px); line-height: 1.15; font-weight: 800; letter-spacing: -.01em; }
+.rows p { color: var(--ink-2); line-height: 1.42; }
+.rows h3 + p { margin-top: 5px; }
+.rows strong { color: var(--ink); font-weight: 600; }
+.watch { justify-self: end; display: inline-flex; align-items: center; gap: 9px; color: var(--sign); font-weight: 600; text-underline-offset: 5px; text-decoration-thickness: 2px; }
+.watch .i { transition: transform .25s var(--ease); }
+.nowatch { justify-self: end; font-size: 16px; color: var(--ink-2); text-align: right; }
+
+/* Architecture */
+#architecture { background: #dbe7f2; padding-block: clamp(64px, 10vh, 120px); }
+.send { scroll-margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 30px; }
+.send > span { font-weight: 600; margin-right: 6px; }
+.send button { display: inline-flex; align-items: center; gap: 9px; background: var(--surface); border: 1px solid #9fb4c8; border-radius: 8px; font-weight: 600; font-size: 17px; padding: 9px 16px 7px; transition: background-color .15s, border-color .15s; }
+.send button:hover { border-color: var(--sign); }
+.send button[aria-pressed=true] { background: var(--sign); border-color: var(--sign); color: #fff; }
+.said { min-height: 1.5em; margin-top: 14px; font-size: 18px; }
+.said a { color: var(--sign); font-weight: 600; text-underline-offset: 4px; }
+.sheet { background: var(--surface); border-radius: 16px; margin-top: 16px; padding: clamp(10px, 1.6vw, 26px); overflow-x: auto; }
+#chart { display: block; width: 100%; min-width: 1080px; height: auto; font-family: inherit; }
+.frame { fill: #f7fafc; stroke: #b9c9d8; }
+.flabel { font-size: 15px; font-weight: 600; fill: var(--sign); }
+.box { fill: #fff; stroke: #7f97ad; stroke-width: 1.3; }
+.box.key { stroke: var(--sign); stroke-width: 2.4; fill: #edf4fb; }
+.box.fault { stroke: #14202b; stroke-width: 2; fill: var(--hazard); }
+.pillbox { fill: #e4eaf0; }
+.nt { font-size: 17px; font-weight: 800; fill: var(--ink); }
+.nd { font-size: 14px; fill: #3c4a56; }
+.chip { fill: #d8e6f4; } .ct { font-size: 13px; font-weight: 600; fill: var(--sign-deep); }
+.dia { fill: #edf4fb; stroke: var(--sign); stroke-width: 1.6; } .dt { font-size: 14px; font-weight: 600; fill: var(--ink); }
+.end rect { fill: var(--ink); } .end text { fill: #fff; font-size: 14px; font-weight: 600; }
+.end.hit rect { fill: var(--broken); }
+.e { fill: none; stroke-width: 1.8; stroke: var(--sign); } .e.exit { stroke: #53626f; stroke-dasharray: 6 4; } .e.data { stroke: #53626f; stroke-dasharray: 2 4; }
+.m.main { fill: var(--sign); } .m.exit, .m.data { fill: #53626f; }
+.lb { fill: #f7fafc; } .lt { font-size: 13.5px; font-weight: 600; fill: var(--sign); } .lt.exit { fill: #3c4a56; }
+#runner { fill: var(--ok); stroke: #fff; stroke-width: 3; visibility: hidden; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-top: 16px; font-size: 16px; color: #33424f; list-style: none; }
+.legend li { display: flex; align-items: center; gap: 10px; }
+.legend svg { width: 40px; height: 10px; }
+.legend b { background: var(--ink); color: #fff; font-size: 14px; font-weight: 600; border-radius: 20px; padding: 2px 12px 0; }
+
+/* Close */
+.close { background: var(--hazard); padding-block: clamp(44px, 8vh, 84px) 34px; }
+.close a.exit { display: flex; align-items: center; justify-content: space-between; gap: 20px; text-decoration: none; font-size: clamp(40px, 7.6vw, 124px); line-height: 1; font-weight: 900; letter-spacing: -.035em; }
+.close a.exit:hover { text-decoration: underline; text-decoration-thickness: .05em; text-underline-offset: .1em; }
+.close a.exit .i { width: .8em; height: .8em; stroke-width: 2.6; }
+.close :focus-visible { outline-color: var(--ink); }
+.foot { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-top: clamp(34px, 6vh, 64px); font-size: 16px; }
+.foot span { margin-right: auto; }
+.foot a { font-weight: 600; text-underline-offset: 4px; }
+
+@media (max-width: 1080px) {
+  .rows li { grid-template-columns: 76px 1fr; align-items: start; }
+  .rows li > :nth-child(n+3) { grid-column: 2; justify-self: start; text-align: left; }
+}
+@media (max-width: 820px) {
+  .bar nav { display: none; }
+  .hero { display: block; min-height: 0; }
+  #scene { position: relative; display: block; height: auto; }
+  .hero .wrap { padding-bottom: 0; }
+  .note { position: static; display: block; border-radius: 0; text-align: center; }
+}
+@media (max-width: 480px) {
+  .bar .brand { align-items: flex-start; line-height: 19px; }
+  .bar .by { position: absolute; left: 40px; top: 18px; font-size: 14px; line-height: 17px; }
+  .bar .wrap { height: 60px; } .brand { font-size: 17px; gap: 8px; } .go { padding: 9px 13px 7px; font-size: 16px; }
+  .rows li { grid-template-columns: 1fr; } .rows li > :nth-child(n) { grid-column: 1; }
+  .plate { width: 56px; height: 56px; } .plate .i { width: 28px; height: 28px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- Icons: Lucide, ISC licence -->
+  <symbol id="i-key-round" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /> <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4" /> <path d="M3.34 19a10 10 0 1 1 17.32 0" /></symbol>
+  <symbol id="i-construction" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="8" rx="1" /> <path d="M17 14v7" /> <path d="M7 14v7" /> <path d="M17 3v3" /> <path d="M7 3v3" /> <path d="M10 14 2.3 6.3" /> <path d="m14 6 7.7 7.7" /> <path d="m8 6 8 8" /></symbol>
+  <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /> <path d="m9 12 2 2 4-4" /></symbol>
+  <symbol id="i-waypoints" viewBox="0 0 24 24"><path d="m10.586 5.414-5.172 5.172" /> <path d="m18.586 13.414-5.172 5.172" /> <path d="M6 12h12" /> <circle cx="12" cy="20" r="2" /> <circle cx="12" cy="4" r="2" /> <circle cx="20" cy="12" r="2" /> <circle cx="4" cy="12" r="2" /></symbol>
+  <symbol id="i-scroll-text" viewBox="0 0 24 24"><path d="M15 12h-5" /> <path d="M15 8h-5" /> <path d="M19 17V5a2 2 0 0 0-2-2H4" /> <path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3" /></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z" /> <path d="M20.7 3.3 9.34 14.66" /></symbol>
+  <symbol id="i-car-front" viewBox="0 0 24 24"><path d="m21 8-2 2-1.5-3.7A2 2 0 0 0 15.646 5H8.4a2 2 0 0 0-1.903 1.257L5 10 3 8" /> <path d="M7 14h.01" /> <path d="M17 14h.01" /> <rect width="18" height="8" x="3" y="10" rx="2" /> <path d="M5 18v2" /> <path d="M19 18v2" /></symbol>
+  <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="M4.929 4.929 19.07 19.071" /></symbol>
+  <symbol id="i-server-off" viewBox="0 0 24 24"><path d="M7 2h13a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-5" /> <path d="M10 10 2.5 2.5C2 2 2 2.5 2 5v3a2 2 0 0 0 2 2z" /> <path d="M22 17v-1a2 2 0 0 0-2-2h-1" /> <path d="M4 14a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h16.5l1-.5.5.5-8-8z" /> <path d="M6 18h.01" /> <path d="m2 2 20 20" /></symbol>
+  <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M5 22h14" /> <path d="M5 2h14" /> <path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22" /> <path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" /></symbol>
+  <symbol id="i-unplug" viewBox="0 0 24 24"><path d="m19 5 3-3" /> <path d="m2 22 3-3" /> <path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z" /> <path d="M7.5 13.5 10 11" /> <path d="M10.5 16.5 13 14" /> <path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z" /></symbol>
+  <symbol id="i-cloud-lightning" viewBox="0 0 24 24"><path d="M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973" /> <path d="m13 12-3 5h4l-3 5" /></symbol>
+  <symbol id="i-smartphone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2" ry="2" /> <path d="M12 18h.01" /></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2" ry="2" /> <rect width="20" height="8" x="2" y="14" rx="2" ry="2" /> <line x1="6" x2="6.01" y1="6" y2="6" /> <line x1="6" x2="6.01" y1="18" y2="18" /></symbol>
+  <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /> <path d="m16 9-5.5 5.5L8 12" /></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14" /> <path d="m12 5 7 7-7 7" /></symbol>
+  <symbol id="i-square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /></symbol>
+  <symbol id="i-house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /> <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></symbol>
+  <symbol id="i-workflow" viewBox="0 0 24 24"><rect width="8" height="8" x="3" y="3" rx="2" /> <path d="M7 11v4a2 2 0 0 0 2 2h4" /> <rect width="8" height="8" x="13" y="13" rx="2" /></symbol>
+  <symbol id="i-route-off" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3" /> <path d="M9 19h8.5c.4 0 .9-.1 1.3-.2" /> <path d="M5.2 5.2A3.5 3.53 0 0 0 6.5 12H12" /> <path d="m2 2 20 20" /> <path d="M21 15.3a3.5 3.5 0 0 0-3.3-3.3" /> <path d="M15 5h-4.3" /> <circle cx="18" cy="5" r="3" /></symbol>
+</svg>
+
+<header class="bar"><div class="wrap">
+  <div class="id"><a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="1.5" y="1.5" width="29" height="29" rx="6" fill="none" stroke="#fff" stroke-width="2.4"/><path d="M6 16h18M17 9l7 7-7 7" stroke="#fff" stroke-width="3.4" fill="none"/></svg>API Gateway</a><a class="by" href="https://www.linkedin.com/in/chitranshatlkdin/" target="_blank" rel="noopener">by Chitransh</a></div>
+  <nav aria-label="Page"><a href="#features">Features</a><a href="#architecture">Architecture</a><a href="https://github.com/CSroseX/Centralized-API-Orchestration-Engine" target="_blank" rel="noopener">GitHub</a><a href="https://www.linkedin.com/in/chitranshatlkdin/" target="_blank" rel="noopener">LinkedIn</a></nav>
+  <a class="go" href="/demo">Live demo <svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
+</div></header>
+
+<main>
+  <section class="hero" aria-label="Introduction">
+    <svg id="scene" viewBox="0 0 1568 700" preserveAspectRatio="xMaxYMax slice" aria-hidden="true"></svg>
+    <div class="wrap">
+      <h1><span class="fade">Good requests pass.</span><span class="fade">Bad ones stop.</span><a class="giant fade" href="/demo">Watch it live <svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a></h1>
+      <p class="fade">An API gateway, written in Go. It stands between apps and servers, checks who is calling, slows down anyone who sends too much, and writes down every decision.</p>
+      <div class="links fade"><a class="go" href="/demo#tour"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Take the 40-second tour</a><a class="plain" href="#architecture">See how it is built</a></div>
+    </div>
+    <div class="note">This is a drawing. <a href="/demo">The demo sends real requests</a></div>
+  </section>
+
+  <section id="features"><div class="wrap">
+    <h2 class="fade">What it does, and why it does it that way</h2>
+    <p class="lead fade">Each feature came with a choice. Read the choice here, then watch the feature work in the <a href="/demo">live demo</a>.</p>
+    <ul class="rows">
+      <li class="fade"><span class="plate"><svg class="i" aria-hidden="true"><use href="#i-key-round"/></svg></span>
+        <div><h3>Checks every key</h3><p>No valid key, no entry. The server never sees the request.</p></div>
+        <p><strong>Keys are stored only as SHA-256 hashes.</strong> Plain API keys were chosen over JWT and OAuth, so anyone can try the gateway with one command.</p>
+        <a class="watch" href="/demo#badkey">Try a wrong key <svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a></li>
+      <li class="fade"><span class="plate"><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg></span>
+        <div><h3>Limits each customer</h3><p>100 requests a minute by default. One busy customer cannot slow down the rest.</p></div>
+        <p><strong>A token bucket in Redis, not a fixed window.</strong> Nobody gets a double burst when the minute turns, and all gateway instances share one count.</p>
+        <a class="watch" href="/demo#flood">Send far too many <svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a></li>
+      <li class="fade"><span class="plate fault"><svg class="i" aria-hidden="true"><use href="#i-construction"/></svg></span>
+        <div><h3>Breaks on purpose</h3><p>Add delay, fail requests or lose them, always for a limited time, and see what users would feel.</p></div>
+        <p><strong>Faults come after the key check, not before everything.</strong> Strangers cannot use them to hold connections open.</p>
+        <a class="watch" href="/demo#down">Take the server down <svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a></li>
+      <li class="fade"><span class="plate"><svg class="i" aria-hidden="true"><use href="#i-shield-check"/></svg></span>
+        <div><h3>Fails safely</h3><p>If Redis goes away, requests get a clear 503 in about a second instead of hanging.</p></div>
+        <p><strong>It blocks instead of letting everyone in.</strong> Limits are never silently off, and callers are not told they sent too much when they did not.</p>
+        <span class="nowatch">Covered by tests, not in the demo</span></li>
+      <li class="fade"><span class="plate"><svg class="i" aria-hidden="true"><use href="#i-waypoints"/></svg></span>
+        <div><h3>Forwards the rest</h3><p>With timeouts, a body size limit, streaming, WebSockets and a clean shutdown.</p></div>
+        <p><strong>The API key stops at the gateway.</strong> Servers receive the customer and a request ID instead, both set by the gateway.</p>
+        <a class="watch" href="/demo#normal">Send normal traffic <svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a></li>
+      <li class="fade"><span class="plate"><svg class="i" aria-hidden="true"><use href="#i-scroll-text"/></svg></span>
+        <div><h3>Explains itself</h3><p>Every reply lists the steps it passed. Logs, metrics and traces tell the same story.</p></div>
+        <p><strong>Usage is saved in the background, not during the request.</strong> A slow Redis does not slow a request twice. The cost: a crash can lose the last few events.</p>
+        <a class="watch" href="/demo#one">Follow one request <svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a></li>
+    </ul>
+  </div></section>
+
+  <section id="architecture"><div class="wrap">
+    <h2 class="fade">Every way through, and every way out</h2>
+    <p class="lead fade">The full path of a request, including each place it can end. Pick a request to follow it on the chart.</p>
+    <div class="send fade" id="send"><span>Follow</span>
+      <button data-run="good" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-circle-check"/></svg>A good request</button>
+      <button data-run="badkey" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-key-round"/></svg>A wrong key</button>
+      <button data-run="flood" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg>One too many</button>
+      <button data-run="down" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-construction"/></svg>A fault</button>
+      <button data-run="lost" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-route-off"/></svg>An unknown address</button>
+    </div>
+    <p class="said fade" id="said" role="status">The chart explains the path. <a href="/demo">The demo proves it</a></p>
+    <div class="sheet fade" tabindex="0" role="region" aria-label="Flowchart, scrolls sideways on small screens">
+<svg id="chart" viewBox="0 0 1440 910" role="img" aria-labelledby="chartTitle chartDesc"><title id="chartTitle">How a request moves through the gateway</title><desc id="chartDesc">Every request gets an ID and a trace, then the router looks for its route. Requests to users and orders pass the key check, the fault zone, the rate limiter and the reverse proxy. Each step can end the request with its own error: 401, 503, 504, 429 or 502.</desc><defs><marker id="a-main" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" class="m main"/></marker><marker id="a-exit" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" class="m exit"/></marker><marker id="a-data" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" class="m data"/></marker></defs>
+<rect x="20" y="20" width="1400" height="190" rx="14" class="frame"/>
+<text x="38" y="47" class="flabel" text-anchor="start">Every request</text>
+<rect x="210" y="250" width="1210" height="475" rx="14" class="frame"/>
+<text x="370" y="277" class="flabel" text-anchor="start">Only /users and /orders</text>
+<rect x="20" y="760" width="1400" height="130" rx="14" class="frame"/>
+<text x="38" y="787" class="flabel" text-anchor="start">Recorded for every request</text>
+<path d="M210 140L250 140" class="e main" marker-end="url(#a-main)"/>
+<path d="M465 140L515 140" class="e main" marker-end="url(#a-main)"/>
+<path d="M690 140L738 140" class="e main" marker-end="url(#a-main)"/>
+<path d="M800 96L800 62" class="e exit" marker-end="url(#a-exit)"/>
+<rect x="789" y="69" width="23" height="19" class="lb"/><text x="800" y="84" text-anchor="middle" class="lt exit">no</text>
+<path d="M862 140L960 140" class="e main" marker-end="url(#a-main)"/>
+<rect x="871" y="130" width="75" height="19" class="lb"/><text x="908" y="145" text-anchor="middle" class="lt main">/admin, /</text>
+<path d="M800 184L800 232L345 232L345 290" class="e main" marker-end="url(#a-main)"/>
+<rect x="540" y="222" width="119" height="19" class="lb"/><text x="600" y="237" text-anchor="middle" class="lt main">/users, /orders</text>
+<path d="M450 335L483 335" class="e main" marker-end="url(#a-main)"/>
+<path d="M545 379L545 410" class="e exit" marker-end="url(#a-exit)"/>
+<rect x="534" y="383" width="23" height="19" class="lb"/><text x="545" y="398" text-anchor="middle" class="lt exit">no</text>
+<path d="M607 335L668 335" class="e main" marker-end="url(#a-main)"/>
+<rect x="621" y="325" width="30" height="19" class="lb"/><text x="636" y="340" text-anchor="middle" class="lt main">yes</text>
+<path d="M792 335L890 335" class="e main" marker-end="url(#a-main)"/>
+<rect x="825" y="325" width="23" height="19" class="lb"/><text x="836" y="340" text-anchor="middle" class="lt main">no</text>
+<path d="M730 379L730 440" class="e exit" marker-end="url(#a-exit)"/>
+<rect x="715" y="397" width="30" height="19" class="lb"/><text x="730" y="412" text-anchor="middle" class="lt exit">yes</text>
+<path d="M625 485L596 485" class="e exit" marker-end="url(#a-exit)"/>
+<path d="M835 465L862 465L862 360L890 360" class="e exit" marker-end="url(#a-exit)"/>
+<rect x="832" y="402" width="60" height="19" class="lb"/><text x="862" y="417" text-anchor="middle" class="lt exit">delayed</text>
+<path d="M1090 335L1138 335" class="e main" marker-end="url(#a-main)"/>
+<path d="M970 380L970 440" class="e data" marker-end="url(#a-data)"/>
+<path d="M1060 485L1072 485" class="e exit" marker-end="url(#a-exit)"/>
+<path d="M1262 335L1320 335" class="e exit" marker-end="url(#a-exit)"/>
+<rect x="1279" y="325" width="23" height="19" class="lb"/><text x="1290" y="340" text-anchor="middle" class="lt exit">no</text>
+<path d="M1200 379L1200 560" class="e main" marker-end="url(#a-main)"/>
+<rect x="1185" y="420" width="30" height="19" class="lb"/><text x="1200" y="435" text-anchor="middle" class="lt main">yes</text>
+<path d="M1095 605L1045 605" class="e main" marker-end="url(#a-main)"/>
+<path d="M845 605L802 605" class="e main" marker-end="url(#a-main)"/>
+<path d="M740 649L740 682" class="e exit" marker-end="url(#a-exit)"/>
+<rect x="729" y="654" width="23" height="19" class="lb"/><text x="740" y="669" text-anchor="middle" class="lt exit">no</text>
+<path d="M678 605L635 605" class="e main" marker-end="url(#a-main)"/>
+<path d="M420 605L125 605L125 185" class="e main" marker-end="url(#a-main)"/>
+<rect x="102" y="410" width="45" height="19" class="lb"/><text x="125" y="425" text-anchor="middle" class="lt main">reply</text>
+<path d="M527 650L527 760" class="e data" marker-end="url(#a-data)"/>
+<rect x="40" y="95" width="170" height="90" rx="45" class="box pillbox"/>
+<text x="62" y="120" class="nt" text-anchor="start">Client</text>
+<text x="62" y="140" class="nd" text-anchor="start">any app or script</text>
+<rect x="250" y="95" width="215" height="90" rx="8" class="box"/>
+<text x="264" y="120" class="nt" text-anchor="start">Request ID</text>
+<text x="264" y="140" class="nd" text-anchor="start">kept if valid, else created</text>
+<rect x="264" y="154" width="102" height="22" rx="4" class="chip"/>
+<text x="271" y="169.5" class="ct" text-anchor="start">X-Request-ID</text>
+<rect x="515" y="95" width="175" height="90" rx="8" class="box"/>
+<text x="529" y="120" class="nt" text-anchor="start">Trace</text>
+<text x="529" y="140" class="nd" text-anchor="start">one span per request</text>
+<rect x="529" y="154" width="109" height="22" rx="4" class="chip"/>
+<text x="536" y="169.5" class="ct" text-anchor="start">OpenTelemetry</text>
+<path d="M738.0 140L800 96.0L862.0 140L800 184.0Z" class="dia"/>
+<text x="800" y="137" class="dt" text-anchor="middle">known</text>
+<text x="800" y="154" class="dt" text-anchor="middle">route?</text>
+<g class="end" id="end-404"><rect x="770.0" y="32" width="60" height="30" rx="15"/><text x="800" y="52" text-anchor="middle">404</text></g>
+<rect x="960" y="95" width="300" height="90" rx="8" class="box"/>
+<text x="974" y="120" class="nt" text-anchor="start">Admin API and pages</text>
+<text x="974" y="140" class="nd" text-anchor="start">faults, usage and metrics, by token</text>
+<rect x="974" y="154" width="58" height="22" rx="4" class="chip"/>
+<text x="981" y="169.5" class="ct" text-anchor="start">/admin</text>
+<rect x="1037.8" y="154" width="21" height="22" rx="4" class="chip"/>
+<text x="1044.8" y="169.5" class="ct" text-anchor="start">/</text>
+<rect x="1065.1" y="154" width="50" height="22" rx="4" class="chip"/>
+<text x="1072.1" y="169.5" class="ct" text-anchor="start">/demo</text>
+<rect x="240" y="290" width="210" height="90" rx="8" class="box key"/>
+<text x="254" y="315" class="nt" text-anchor="start">Key check</text>
+<text x="254" y="335" class="nd" text-anchor="start">compares SHA-256 hashes</text>
+<rect x="254" y="349" width="80" height="22" rx="4" class="chip"/>
+<text x="261" y="364.5" class="ct" text-anchor="start">X-API-Key</text>
+<path d="M483.0 335L545 291.0L607.0 335L545 379.0Z" class="dia"/>
+<text x="545" y="332" class="dt" text-anchor="middle">valid</text>
+<text x="545" y="349" class="dt" text-anchor="middle">key?</text>
+<g class="end" id="end-401"><rect x="515.0" y="410" width="60" height="30" rx="15"/><text x="545" y="430" text-anchor="middle">401</text></g>
+<path d="M668.0 335L730 291.0L792.0 335L730 379.0Z" class="dia"/>
+<text x="730" y="332" class="dt" text-anchor="middle">fault</text>
+<text x="730" y="349" class="dt" text-anchor="middle">on?</text>
+<rect x="625" y="440" width="210" height="90" rx="8" class="box fault"/>
+<text x="639" y="465" class="nt" text-anchor="start">Fault zone</text>
+<text x="639" y="485" class="nd" text-anchor="start">adds delay, fails or drops,</text>
+<text x="639" y="502" class="nd" text-anchor="start">always for a limited time</text>
+<g class="end" id="end-fault"><rect x="504.0" y="470" width="92" height="30" rx="15"/><text x="550" y="490" text-anchor="middle">503 / 504</text></g>
+<rect x="890" y="290" width="200" height="90" rx="8" class="box key"/>
+<text x="904" y="315" class="nt" text-anchor="start">Take a token</text>
+<text x="904" y="335" class="nd" text-anchor="start">one atomic Redis script</text>
+<rect x="904" y="349" width="102" height="22" rx="4" class="chip"/>
+<text x="911" y="364.5" class="ct" text-anchor="start">100 / minute</text>
+<path d="M1138.0 335L1200 291.0L1262.0 335L1200 379.0Z" class="dia"/>
+<text x="1200" y="332" class="dt" text-anchor="middle">token</text>
+<text x="1200" y="349" class="dt" text-anchor="middle">left?</text>
+<g class="end" id="end-429"><rect x="1320.0" y="320" width="60" height="30" rx="15"/><text x="1350" y="340" text-anchor="middle">429</text></g>
+<path d="M880 453c0-17 180-17 180 0v66c0 17-180 17-180 0z" class="box"/><path d="M880 453c0 17 180 17 180 0" class="box" fill="none"/>
+<text x="894" y="491" class="nt" text-anchor="start">Redis</text>
+<text x="894" y="510" class="nd" text-anchor="start">one bucket per tenant</text>
+<g class="end" id="end-redis"><rect x="1072.0" y="470" width="106" height="30" rx="15"/><text x="1125" y="490" text-anchor="middle">503 if down</text></g>
+<rect x="1095" y="560" width="230" height="90" rx="8" class="box key"/>
+<text x="1109" y="585" class="nt" text-anchor="start">Reverse proxy</text>
+<text x="1109" y="605" class="nd" text-anchor="start">adds tenant and request ID,</text>
+<text x="1109" y="622" class="nd" text-anchor="start">removes the key</text>
+<rect x="845" y="560" width="200" height="90" rx="8" class="box"/>
+<text x="859" y="585" class="nt" text-anchor="start">Your services</text>
+<text x="859" y="605" class="nd" text-anchor="start">users and orders</text>
+<rect x="859" y="619" width="145" height="22" rx="4" class="chip"/>
+<text x="866" y="634.5" class="ct" text-anchor="start">mocked in the demo</text>
+<path d="M678.0 605L740 561.0L802.0 605L740 649.0Z" class="dia"/>
+<text x="740" y="602" class="dt" text-anchor="middle">answer</text>
+<text x="740" y="619" class="dt" text-anchor="middle">in time?</text>
+<g class="end" id="end-backend"><rect x="694.0" y="682" width="92" height="30" rx="15"/><text x="740" y="702" text-anchor="middle">502 / 504</text></g>
+<rect x="420" y="560" width="215" height="90" rx="8" class="box"/>
+<text x="434" y="585" class="nt" text-anchor="start">Reply</text>
+<text x="434" y="605" class="nd" text-anchor="start">lists every step it passed</text>
+<rect x="434" y="619" width="109" height="22" rx="4" class="chip"/>
+<text x="441" y="634.5" class="ct" text-anchor="start">Server-Timing</text>
+<rect x="40" y="802" width="332" height="70" rx="8" class="box"/>
+<text x="54" y="830" class="nt" text-anchor="start">JSON logs</text>
+<text x="54" y="851" class="nd" text-anchor="start">each decision and its reason</text>
+<rect x="382" y="802" width="332" height="70" rx="8" class="box"/>
+<text x="396" y="830" class="nt" text-anchor="start">Prometheus metrics</text>
+<text x="396" y="851" class="nd" text-anchor="start">requests, errors, time per route</text>
+<rect x="724" y="802" width="332" height="70" rx="8" class="box"/>
+<text x="738" y="830" class="nt" text-anchor="start">Traces</text>
+<text x="738" y="851" class="nd" text-anchor="start">sent over OTLP, for example to Jaeger</text>
+<rect x="1066" y="802" width="332" height="70" rx="8" class="box"/>
+<text x="1080" y="830" class="nt" text-anchor="start">Usage totals</text>
+<text x="1080" y="851" class="nd" text-anchor="start">batched to Redis in the background</text>
+<circle id="runner" r="9" cx="0" cy="0"/></svg>
+    </div>
+    <ul class="legend fade">
+      <li><svg viewBox="0 0 40 10"><path d="M0 5h40" class="e main"/></svg>Main path</li>
+      <li><svg viewBox="0 0 40 10"><path d="M0 5h40" class="e exit"/></svg>Branch or early exit</li>
+      <li><svg viewBox="0 0 40 10"><path d="M0 5h40" class="e data"/></svg>Data read or recorded</li>
+      <li><b>429</b>The request ends here with this status code</li>
+    </ul>
+  </div></section>
+</main>
+
+<footer class="close"><div class="wrap">
+  <a class="exit fade" href="/demo">Open the live demo <svg class="i" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
+  <div class="foot"><span>Built by Chitransh</span><a href="https://github.com/CSroseX/Centralized-API-Orchestration-Engine" target="_blank" rel="noopener">Source code</a><a href="https://www.linkedin.com/in/chitranshatlkdin/" target="_blank" rel="noopener">LinkedIn</a></div>
+</div></footer>
+
+<script>
+"use strict";
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const $ = id => document.getElementById(id);
+
+/* ---------- Hero: a toll road drawn in isometric projection ---------- */
+// x runs along the road, y across it towards the viewer, z up.
+const P = (x, y, z = 0) => [690 + (x + y) * .89, 640 + (y - x) * .445 - z];
+const poly = (points, fill, extra = "") => `<polygon points="${points.map(p => P(...p).map(n => n.toFixed(1)).join()).join(" ")}" fill="${fill}" ${extra}/>`;
+const line = (a, b, stroke, width, extra = "") => { const [p, q] = [P(...a), P(...b)]; return `<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" stroke="${stroke}" stroke-width="${width}" ${extra}/>`; };
+const block = (x, y, z, l, w, h, top, side, end) =>
+  poly([[x, y + w, z], [x + l, y + w, z], [x + l, y + w, z + h], [x, y + w, z + h]], side) +
+  poly([[x, y, z], [x, y + w, z], [x, y + w, z + h], [x, y, z + h]], end) +
+  poly([[x, y, z + h], [x + l, y, z + h], [x + l, y + w, z + h], [x, y + w, z + h]], top);
+
+const LANES = [30, 90, 150], GATES = [{ x: 330, name: "Key check" }, { x: 610, name: "Speed limit" }], END = 860;
+const scene = $("scene");
+
+function drawScene() {
+  let ground = block(-260, 0, -14, END + 260, 180, 14, "#26313b", "#111a22", "#111a22");
+  ground += line([-260, 5, 0], [END, 5, 0], "#fff", 2.5) + line([-260, 175, 0], [END, 175, 0], "#fff", 2.5);
+  for (const y of [60, 120]) ground += line([-260, y, 0], [END, y, 0], "#c9d4dd", 2, 'stroke-dasharray="20 18"');
+  let bays = "", back = "", front = "";
+  for (const g of GATES) {
+    bays += block(g.x - 175, 184, -14, 165, 74, 14, "#33414d", "#111a22", "#1a242d");
+    for (let i = 0; i < 4; i++) bays += line([g.x - 175 + i * 55, 190, 0], [g.x - 175 + i * 55, 254, 0], "#ffc60a", 2);
+    back += block(g.x, -14, 0, 10, 10, 122, "#fff", "#b9cbdc", "#dfe9f2");
+    front += block(g.x, 184, 0, 10, 10, 122, "#fff", "#b9cbdc", "#dfe9f2");
+    front += block(g.x - 2, -14, 92, 12, 208, 42, "#fff", "#b9cbdc", "#fff") + poly([[g.x - 2, -9, 96], [g.x - 2, 189, 96], [g.x - 2, 189, 130], [g.x - 2, -9, 130]], "#00509e");
+    const [tx, ty] = P(g.x - 2, 90, 105);
+    front += `<text transform="matrix(.89 .445 0 1 ${tx} ${ty})" text-anchor="middle" fill="#fff" font-size="29" font-weight="800" font-family="Overpass, sans-serif">${g.name}</text>`;
+  }
+  let arms = "";
+  GATES.forEach((g, i) => LANES.forEach((y, l) => {
+    arms += line([g.x, y - 26, 20], [g.x, y + 26, 20], "#fff", 6, `data-arm="${i}${l}"`) + line([g.x, y - 26, 20], [g.x, y + 26, 20], "#e0392f", 6, `stroke-dasharray="9 9" data-arm="${i}${l}"`);
+  }));
+  let server = block(END, -20, 0, 150, 220, 190, "#fff", "#8fa9c1", "#dbe6f0");
+  for (const y of [30, 90, 150]) server += poly([[END, y - 24, 0], [END, y + 24, 0], [END, y + 24, 46], [END, y - 24, 46]], "#14202b");
+  for (let r = 0; r < 4; r++) { server += line([END, -4, 74 + r * 28], [END, 184, 74 + r * 28], "#7d97b0", 12); server += line([END, 4, 74 + r * 28], [END, 40, 74 + r * 28], "#3fd28b", 5, 'stroke-dasharray="5 6"'); }
+  scene.innerHTML = ground + bays + server + back + '<g id="cars"></g>' + arms + front;
+}
+
+const GREEN = "#3fd28b", ORANGE = "#ff8a3c";
+function car(x, y, colour) {
+  const g = document.createElementNS("http://www.w3.org/2000/svg", "g"), o = P(0, 0);
+  g.innerHTML = `<g transform="translate(${-o[0]} ${-o[1]})">` +
+    block(-21, -13, 3, 42, 26, 11, "currentColor", "currentColor", "currentColor") +
+    poly([[-21, 13, 3], [21, 13, 3], [21, 13, 14], [-21, 13, 14]], "#000", 'opacity=".28"') + poly([[-21, -13, 3], [-21, 13, 3], [-21, 13, 14], [-21, -13, 14]], "#000", 'opacity=".12"') +
+    block(-11, -10, 14, 24, 20, 9, "currentColor", "#1b2935", "#2c4051") + "</g>";
+  g.style.color = colour;
+  $("cars").append(g);
+  const p = P(x, y);
+  if (window.gsap) gsap.set(g, { x: p[0], y: p[1] }); else g.setAttribute("transform", `translate(${p[0]} ${p[1]})`);
+  return g;
+}
+const to = (x, y) => { const p = P(x, y); return { x: p[0], y: p[1] }; };
+
+function lift(gate, lane) {
+  const els = scene.querySelectorAll(`[data-arm="${gate}${lane}"]`), y = LANES[lane], x = GATES[gate].x;
+  const down = P(x, y + 26, 20), up = P(x, y - 26, 72);
+  gsap.killTweensOf(els);
+  gsap.timeline().to(els, { attr: { x2: up[0], y2: up[1] }, duration: .22, ease: "power2.out" }).to(els, { attr: { x2: down[0], y2: down[1] }, duration: .3, ease: "power2.in" }, "+=.5");
+}
+
+const parked = [[], []];
+function trip(stopAt, start = -230) {
+  const lane = stopAt === null ? Math.floor(Math.random() * 3) : 2, y = LANES[lane], speed = 230;
+  const g = car(start, y, "#f4f8fb"), tl = gsap.timeline({ defaults: { ease: "none" } });
+  let x = start;
+  for (const [i, gate] of GATES.entries()) {
+    if (gate.x - 40 < x) continue;
+    tl.to(g, { ...to(gate.x - 40, y), duration: (gate.x - 40 - x) / speed });
+    x = gate.x - 40;
+    if (stopAt === i) {
+      const slot = parked[i].length % 3, sx = gate.x - 148 + slot * 55;
+      tl.call(() => { g.style.color = ORANGE; $("cars").append(g); });
+      tl.to(g, { ...to(sx, 221), duration: .8, ease: "power2.inOut" }, "+=.35");
+      parked[i].push(g);
+      if (parked[i].length > 3) { const old = parked[i].shift(); tl.to(old, { autoAlpha: 0, duration: .3, onComplete: () => old.remove() }, "<"); }
+      return tl;
+    }
+    tl.call(lift, [i, lane], "-=.12");
+  }
+  tl.call(() => { g.style.color = GREEN; }, null, "+=.3");
+  tl.to(g, { ...to(END + 6, y), duration: (END + 6 - x) / speed }, "<").to(g, { autoAlpha: 0, duration: .12, onComplete: () => g.remove() }, "-=.12");
+  return tl;
+}
+
+function still() { // no motion: one frame of the same story
+  for (const [x, y, c] of [[790, 30, GREEN], [700, 150, GREEN], [500, 90, "#f4f8fb"], [420, 30, "#f4f8fb"], [240, 90, "#f4f8fb"], [90, 30, "#f4f8fb"], [182, 221, ORANGE], [237, 221, ORANGE], [462, 221, ORANGE]]) car(x, y, c);
+}
+
+function startScene() {
+  drawScene();
+  const small = matchMedia("(max-width: 820px)");
+  const crop = () => scene.setAttribute("viewBox", small.matches ? "690 120 878 580" : "0 0 1568 700");
+  crop(); small.addEventListener("change", crop);
+  if (!window.gsap || calm.matches) return still();
+  const plan = [null, null, 0, null, null, null, 1, null]; // which gate stops each car, if any
+  let n = 0, visible = true;
+  [500, 260, 40].forEach(x => trip(null, x));
+  trip(0, 60); trip(1, 380);
+  const next = () => { if (visible && !document.hidden) trip(plan[n++ % plan.length]); gsap.delayedCall(.75, next); };
+  next();
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; }).observe(scene);
+}
+
+/* ---------- Flowchart: follow one request ---------- */
+const IN = [[125, 140], [357, 140], [602, 140], [800, 140]], SECURED = [[800, 232], [345, 232], [345, 335], [545, 335]];
+const RUNS = {
+  good: { path: [...IN, ...SECURED, [730, 335], [990, 335], [1200, 335], [1200, 605], [945, 605], [740, 605], [527, 605], [125, 605], [125, 185]], text: "It passes every check, and the reply lists each step.", demo: "one" },
+  badkey: { path: [...IN, ...SECURED, [545, 425]], end: "401", text: "The key is unknown, so it ends at the key check with 401. The server never sees it.", demo: "badkey" },
+  flood: { path: [...IN, ...SECURED, [730, 335], [990, 335], [1200, 335], [1350, 335]], end: "429", text: "The bucket is empty, so it ends at the rate limiter with 429.", demo: "flood" },
+  down: { path: [...IN, ...SECURED, [730, 335], [730, 485], [550, 485]], end: "fault", text: "A fault is on. It fails with 503, or is dropped with 504.", demo: "down" },
+  lost: { path: [...IN, [800, 47]], end: "404", text: "No route matches, so the router answers 404 right away." },
+};
+let run;
+$("send").addEventListener("click", e => {
+  const button = e.target.closest("button");
+  if (!button) return;
+  const r = RUNS[button.dataset.run], dot = $("runner");
+  document.querySelectorAll("#send button").forEach(b => b.setAttribute("aria-pressed", b === button));
+  document.querySelectorAll(".end.hit").forEach(p => p.classList.remove("hit"));
+  $("said").textContent = r.text + " ";
+  const a = Object.assign(document.createElement("a"), { href: "/demo" + (r.demo ? "#" + r.demo : ""), textContent: r.demo ? "Run this for real in the demo" : "Open the demo" });
+  $("said").append(a);
+  $("send").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" });
+  const finish = () => { if (r.end) $("end-" + r.end).classList.add("hit"); };
+  run?.kill();
+  dot.style.visibility = "visible"; dot.style.fill = "";
+  if (!window.gsap || calm.matches) { const [x, y] = r.path.at(-1); dot.setAttribute("cx", x); dot.setAttribute("cy", y); return finish(); }
+  run = gsap.timeline({ defaults: { ease: "power1.inOut" }, onComplete: () => { finish(); if (r.end) dot.style.visibility = "hidden"; } });
+  gsap.set(dot, { attr: { cx: r.path[0][0], cy: r.path[0][1] } });
+  r.path.slice(1).forEach(([x, y], i) => {
+    const [px, py] = r.path[i];
+    run.to(dot, { attr: { cx: x, cy: y }, duration: Math.max(.22, Math.hypot(x - px, y - py) / 620) });
+  });
+});
+
+/* ---------- Fade in on arrival, fade out on leaving ---------- */
+function startFades() {
+  document.documentElement.classList.remove("wait");
+  if (!window.gsap || calm.matches) return;
+  const blocks = [...document.querySelectorAll(".fade")];
+  gsap.set(blocks, { opacity: 0, y: 28 });
+  gsap.from(scene, { opacity: 0, duration: 1.1, ease: "power1.out" });
+  const show = (els, each = .09) => gsap.to(els, { opacity: 1, y: 0, duration: .7, ease: "power3.out", stagger: each, overwrite: true });
+  // The edges are where blocks fade: under the bar at the top, and a little above the bottom.
+  const edge = new IntersectionObserver(entries => {
+    const arrived = entries.filter(e => e.isIntersecting).map(e => e.target);
+    if (arrived.length) show(arrived);
+    for (const e of entries) if (!e.isIntersecting) {
+      const above = e.boundingClientRect.top < innerHeight / 2;
+      gsap.to(e.target, { opacity: 0, y: above ? -18 : 28, duration: .35, ease: "power1.in", overwrite: true });
+    }
+  }, { rootMargin: "-100px 0px -7% 0px" });
+  blocks.forEach(b => edge.observe(b));
+  addEventListener("focusin", e => { const b = e.target.closest(".fade"); if (b) show(b); }); // never focus something unseen
+}
+
+addEventListener("DOMContentLoaded", () => { startScene(); startFades(); });
+</script>
+</body>
+</html>

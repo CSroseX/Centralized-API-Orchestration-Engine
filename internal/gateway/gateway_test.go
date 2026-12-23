@@ -230,12 +230,12 @@ func TestUnknownAndDisabledPathsAnswerJSON(t *testing.T) {
 	}
 }
 
-func TestRootRedirectsToDemo(t *testing.T) {
+func TestRootServesHomePage(t *testing.T) {
 	g := newTestGateway(t, nil)
 	res, body := g.get("/")
 	wantStatus(t, res, body, 200)
-	if res.Request.URL.Path != "/demo" {
-		t.Errorf("/ led to %s, want /demo", res.Request.URL.Path)
+	if !strings.Contains(body, `href="/demo"`) {
+		t.Error("the home page has no link to the demo")
 	}
 }
 

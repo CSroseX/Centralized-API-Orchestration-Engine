@@ -59,7 +59,7 @@ curl -i -H "X-API-Key: sk_test_123" http://localhost:8080/users
 | Endpoint | Access | Purpose |
 | --- | --- | --- |
 | `/users`, `/orders` and paths below them | API key | Forwarded to a backend |
-| `GET /demo`, `GET /about` | Public | Demo and architecture pages. `/` redirects to the demo, whose buttons need `DEMO_MODE=true` |
+| `GET /`, `GET /demo`, `GET /about` | Public | Home, demo and architecture pages. The demo's buttons need `DEMO_MODE=true` |
 | `GET /health` | Public | Is the process up? |
 | `GET /ready` | Public | Can it serve traffic? Checks Redis |
 | `POST /admin/chaos` | Admin token | Start chaos. In demo mode, visitors may start short bursts |
@@ -143,7 +143,7 @@ Tests need no other services. CI also checks formatting, `go vet`, known vulnera
 | `cmd/gateway`, `cmd/mock-backend`, `cmd/loadtest` | Programs |
 | `internal/gateway` | Wiring, routes and end-to-end tests |
 | `internal/` | One package per concern |
-| `web/` | Demo and about pages |
+| `web/` | Home, demo and about pages |
 | `deploy/` | Prometheus and Grafana configuration |
 
 ## License
