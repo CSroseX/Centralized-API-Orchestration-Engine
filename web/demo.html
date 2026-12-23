@@ -529,6 +529,7 @@ button.secondary {
             try {
                 const res = await fetch(API_URL + endpoint, {
                     method,
+                    cache: "no-store", // otherwise Chrome sends identical requests one at a time
                     headers: { "Content-Type": "application/json", ...headers },
                     body: body ? JSON.stringify(body) : undefined
                 });
