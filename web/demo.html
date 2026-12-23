@@ -315,7 +315,7 @@ button.secondary {
             <div class="left-column">
 				<div class="card grafana-card">
 				    <div class="card-title">
-				        See Live Metrics in Grafana Dashboard (Metrics may be delayed due to Render.com free-tier cold starts)
+				        Grafana dashboard (free tier: it may be asleep)
 				    </div>
 				    <a
 				        href="https://csrosex.grafana.net/public-dashboards/3c2996c1426f4726bbd53f729b5c2a2c"
@@ -332,13 +332,13 @@ button.secondary {
                         Load Generation
                     </div>
                     <div class="button-grid two-col">
-                        <button class="secondary" onclick="loadTest(100)">
+                        <button class="secondary" onclick="loadTest(10, 10)">
                             <span>⚡</span>
-                            100 req/sec (10s)
+                            10 req/sec (10s)
                         </button>
-                        <button class="secondary" onclick="loadTest(500)">
+                        <button class="secondary" onclick="loadTest(50, 5)">
                             <span>🚀</span>
-                            500 req/sec (5s)
+                            50 req/sec (5s)
                         </button>
                     </div>
                 </div>
@@ -346,7 +346,7 @@ button.secondary {
                 <div class="card">
                     <div class="card-title">
                         <span class="icon">⚡</span>
-                        Chaos Injection <span style="font-size: 0.75rem; color: #9ca3af;">(auto-recovers in 30s)</span>
+                        Chaos Injection <span style="font-size: 0.75rem; color: #9ca3af;">(lasts 20s, then a 10s pause)</span>
                     </div>
                     <div class="button-grid">
                         <button class="danger" onclick="injectBackendFailure()">
@@ -378,7 +378,7 @@ button.secondary {
                             <span>🔑</span>
                             Invalid API Key Storm
                         </button>
-                        <button onclick="ratelimitTest()">
+                        <button onclick="loadTest(100, 2)">
                             <span>⚡</span>
                             Rate Limit Burst Test
                         </button>
@@ -391,10 +391,6 @@ button.secondary {
                         System Control
                     </div>
                     <div class="button-grid two-col">
-                        <button class="primary" onclick="recover()">
-                            <span>🔄</span>
-                            Recover System
-                        </button>
                         <button class="primary" onclick="checkStatus()">
                             <span>📋</span>
                             Check Status
@@ -440,23 +436,20 @@ button.secondary {
                     <ul>
                         <li>A chaos engineering dashboard for testing API Gateway resilience</li>
                         <li>Inject failures, monitor metrics, and observe system behavior in real-time</li>
-                        <li>All metrics are sent to Grafana Cloud for visualization</li>
                     </ul>
 
                     <h3>How to use</h3>
                     <ul>
                         <li><strong>Load Generation:</strong> Send test traffic to your API</li>
-                        <li><strong>Chaos Injection:</strong> Simulate failures (auto-recovers in 30 seconds)</li>
+                        <li><strong>Chaos Injection:</strong> Simulate failures (ends by itself after 20 seconds)</li>
                         <li><strong>Attack Scenarios:</strong> Test security and rate limiting</li>
-                        <li><strong>Recovery:</strong> Manually restore normal operations</li>
                     </ul>
 
                     <h3>Key Features</h3>
                     <ul>
                         <li>Live metrics update every 2 seconds</li>
-                        <li>Real-time logs visible at the bottom</li>
-                        <li>All chaos effects auto-recover after 30 seconds</li>
-                        <li>Metrics visible in Grafana Cloud dashboard</li>
+                        <li>A log of your actions is at the bottom</li>
+                        <li>Chaos ends by itself after 20 seconds, then needs a 10 second pause</li>
                     </ul>
 
                     <h3>Important Notes</h3>
@@ -488,6 +481,7 @@ button.secondary {
 <script>
         const API_URL = window.location.origin;
         const VALID_KEY = "sk_test_123";
+        const CHAOS_SECONDS = 20; // the most a visitor may ask for
         let logs = [];
 
         function addLog(message, type = "info") {
@@ -499,11 +493,12 @@ button.secondary {
 
         function updateLogsDisplay() {
             const container = document.getElementById("logsContent");
-            container.innerHTML = logs.map(log => 
-                '<div class="log-entry ' + log.type + '">' +
-                    '<span class="log-time">' + log.time + '</span> ' + log.message +
-                '</div>'
-            ).join('');
+            container.replaceChildren(...logs.map(log => {
+                const entry = document.createElement("div");
+                entry.className = "log-entry " + log.type;
+                entry.textContent = log.time + " " + log.message;
+                return entry;
+            }));
             container.scrollTop = container.scrollHeight;
         }
 
@@ -528,136 +523,99 @@ button.secondary {
             addLog(message, type);
         }
 
+        // Returns { status, data }. Status is 0 when the gateway cannot be reached.
         async function apiCall(endpoint, method = "GET", body = null, headers = {}, silent = false) {
+            let result;
             try {
-                const opts = {
+                const res = await fetch(API_URL + endpoint, {
                     method,
-                    headers: {
-                        "Content-Type": "application/json",
-                        ...headers
-                    }
-                };
-                if (body) opts.body = JSON.stringify(body);
-
-                if (!silent) addLog(method + " " + endpoint, "info");
-                const res = await fetch(API_URL + endpoint, opts);
-                const data = await res.json();
-                if (!silent) addLog(method + " " + endpoint + " → " + res.status, res.status >= 200 && res.status < 300 ? "success" : "error");
-                return { status: res.status, data };
+                    headers: { "Content-Type": "application/json", ...headers },
+                    body: body ? JSON.stringify(body) : undefined
+                });
+                const text = await res.text();
+                let data = null;
+                try { data = JSON.parse(text); } catch { data = { message: text }; }
+                result = { status: res.status, data };
             } catch (err) {
-                if (!silent) addLog("Request failed: " + err.message, "error");
-                return { error: err.message };
+                result = { status: 0, data: { message: "Gateway not reachable: " + err.message } };
             }
-        }
-
-        async function loadTest(rps) {
-            showStatus('Sending ' + rps + ' req/sec for 10 seconds...', "info");
-            const duration = 10000;
-            const startTime = Date.now();
-            let sent = 0;
-
-            const timer = setInterval(async () => {
-                if (Date.now() - startTime > duration) {
-                    clearInterval(timer);
-                    showStatus('Load test complete: ' + sent + ' requests sent', "success");
-                    return;
-                }
-
-                for (let i = 0; i < rps / 10; i++) {
-                    sent++;
-                    apiCall("/users", "GET", null, { "X-API-Key": VALID_KEY }, true).catch(() => {});
-                }
-            }, 100);
-        }
-
-        async function injectBackendFailure() {
-            await apiCall("/admin/chaos", "POST", {
-                fail_backend: true,
-                slow_ms: 0,
-                drop_percent: 0,
-                duration_sec: 30
-            });
-            showStatus("Backend failure injected - all requests return 503 for 30s", "error");
-        }
-
-        async function injectLatency() {
-            await apiCall("/admin/chaos", "POST", {
-                fail_backend: false,
-                slow_ms: 2000,
-                drop_percent: 0,
-                duration_sec: 30
-            });
-            showStatus("2-second latency injected for 30s", "error");
-        }
-
-        async function injectDropRate() {
-            await apiCall("/admin/chaos", "POST", {
-                fail_backend: false,
-                slow_ms: 0,
-                drop_percent: 30,
-                duration_sec: 30
-            });
-            showStatus("30% drop rate injected for 30s", "error");
-        }
-
-        async function injectCombined() {
-            await apiCall("/admin/chaos", "POST", {
-                fail_backend: false,
-                slow_ms: 1000,
-                drop_percent: 20,
-                duration_sec: 30
-            });
-            showStatus("Combined chaos: 1s latency + 20% drops for 30s", "error");
-        }
-
-        async function invalidKeyAttack() {
-            showStatus("Sending 50 requests with invalid key...", "info");
-            for (let i = 0; i < 50; i++) {
-                apiCall("/users", "GET", null, { "X-API-Key": "invalid_key_" + i }, true).catch(() => {});
+            if (!silent) {
+                const ok = result.status >= 200 && result.status < 300;
+                addLog(method + " " + endpoint + " → " + (result.status || "no answer"), ok ? "success" : "error");
             }
-            showStatus("Invalid key storm complete - check Grafana for 401 spike", "success");
+            return result;
         }
 
-        async function ratelimitTest() {
-            showStatus("Rate limit burst (500 req/sec for 5s)...", "info");
-            await loadTest(500);
+        // Sends requests at a steady rate and reports how many got each status.
+        async function sendRequests(rps, seconds, keyFor) {
+            const total = rps * seconds;
+            const counts = {};
+            showStatus("Sending " + total + " requests over " + seconds + "s...", "info");
+            const calls = [];
+            for (let i = 0; i < total; i++) {
+                calls.push(new Promise(resolve => setTimeout(resolve, i * 1000 / rps))
+                    .then(() => apiCall("/users", "GET", null, { "X-API-Key": keyFor(i) }, true))
+                    .then(res => { counts[res.status] = (counts[res.status] || 0) + 1; }));
+            }
+            await Promise.all(calls);
+            const names = { 0: "no answer", 200: "ok", 401: "invalid key", 429: "rate limited", 503: "failed", 504: "dropped" };
+            showStatus("Sent " + total + " requests:\n" + Object.entries(counts)
+                .map(([status, n]) => "  " + n + " × " + status + " " + (names[status] || "")).join("\n"), "success");
         }
 
-        async function recover() {
-            await apiCall("/admin/chaos/recover", "POST");
-            showStatus("System recovered - all chaos disabled", "success");
-            setTimeout(() => checkStatus(), 1000);
+        const loadTest = (rps, seconds) => sendRequests(rps, seconds, () => VALID_KEY);
+        const invalidKeyAttack = () => sendRequests(25, 2, i => "invalid_key_" + i);
+
+        async function startChaos(description, config) {
+            const res = await apiCall("/admin/chaos", "POST", { ...config, duration_sec: CHAOS_SECONDS });
+            if (res.status === 200) {
+                showStatus(description + " for " + CHAOS_SECONDS + "s. It ends by itself.", "error");
+            } else {
+                showStatus("Chaos not started: " + res.data.message, "error");
+            }
+            refreshMetrics();
         }
+
+        const injectBackendFailure = () => startChaos("Backend failure: every request gets a 503", { fail_backend: true });
+        const injectLatency = () => startChaos("2 seconds added to every request", { slow_ms: 2000 });
+        const injectDropRate = () => startChaos("30% of requests dropped", { drop_percent: 30 });
+        const injectCombined = () => startChaos("1 second added and 20% of requests dropped", { slow_ms: 1000, drop_percent: 20 });
 
         async function checkStatus() {
-            const res = await apiCall("/admin/chaos/status", "GET");
-            if (res.data) {
-                const cfg = res.data.config || {};
-                const stats = res.data.stats || {};
-                let msg = "CHAOS STATUS:-\n";
-                msg += "Enabled: " + (res.data.enabled ? "YES" : "NO") + "\n";
-                msg += "Failures: " + (cfg.ErrorRate || 0) + "%\n";
-                msg += "Drops: " + (cfg.DropRate || 0) + "%\n";
-                msg += "Latency: " + (cfg.Delay || 0) + "ns\n";
-                msg += "\nSTATS:\n";
-                msg += "Total Requests: " + (stats.TotalRequests || 0) + "\n";
-                msg += "Dropped: " + (stats.DroppedRequests || 0) + "\n";
-                msg += "Failed: " + (stats.FailedRequests || 0);
-                showStatus(msg, "info");
+            const { status, data } = await apiCall("/admin/chaos/status");
+            if (status !== 200) {
+                showStatus("Chaos status not available: " + data.message, "error");
+                return;
             }
+            showStatus([
+                "CHAOS STATUS",
+                "Enabled: " + (data.enabled ? "YES, " + data.remaining_sec + "s left" : "NO"),
+                "Failures: " + data.error_percent + "%",
+                "Drops: " + data.drop_percent + "%",
+                "Added latency: " + data.delay_ms + " ms",
+                "",
+                "SINCE THE GATEWAY STARTED",
+                "Total requests: " + data.stats.total_requests,
+                "Dropped: " + data.stats.dropped_requests,
+                "Failed: " + data.stats.failed_requests,
+                "Delayed: " + data.stats.delayed_requests
+            ].join("\n"), "info");
         }
 
         async function refreshMetrics() {
-            const res = await apiCall("/admin/metrics", "GET", null, {}, true);
-            if (res.data) {
-                const stats = res.data.stats || {};
-                document.getElementById("status-val").textContent = res.data.enabled ? "CHAOS ACTIVE" : "NORMAL";
-                document.getElementById("total-req").textContent = stats.TotalRequests || 0;
-                document.getElementById("dropped-req").textContent = stats.DroppedRequests || 0;
-                document.getElementById("failed-req").textContent = stats.FailedRequests || 0;
+            const { status, data } = await apiCall("/admin/chaos/status", "GET", null, {}, true);
+            const show = (id, value) => { document.getElementById(id).textContent = value; };
+            if (status !== 200) {
+                show("status-val", "UNAVAILABLE");
+                return;
             }
+            show("status-val", data.enabled ? "CHAOS (" + data.remaining_sec + "s)" : "NORMAL");
+            show("total-req", data.stats.total_requests);
+            show("dropped-req", data.stats.dropped_requests);
+            show("failed-req", data.stats.failed_requests);
         }
 
+        refreshMetrics();
         setInterval(refreshMetrics, 2000);
         checkStatus();
         addLog("Dashboard initialized - ready for chaos engineering", "success");
