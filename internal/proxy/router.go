@@ -1,7 +1,7 @@
 package proxy
 
 import (
-	"github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/decisionlog"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/decisionlog"
 	"net/http"
 	"strings"
 )

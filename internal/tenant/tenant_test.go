@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/tenant"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tenant"
 )
 
 func TestTenantMiddleware(t *testing.T) {

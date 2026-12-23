@@ -1,4 +1,4 @@
-module github.com/CSroseX/Multi-tenant-Distributed-API-Gateway
+module github.com/CSroseX/Centralized-API-Orchestration-Engine
 
 go 1.25.5
 

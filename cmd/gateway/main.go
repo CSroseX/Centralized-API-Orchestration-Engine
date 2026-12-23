@@ -10,13 +10,13 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/analytics"
-	"github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/chaos"
-	"github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/middleware"
-	"github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/observability"
-	"github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/proxy"
-	"github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/ratelimit"
-	"github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/tenant"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/analytics"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/chaos"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/middleware"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/observability"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/proxy"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/ratelimit"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tenant"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/chaos"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/chaos"
 )
 
 func TestChaosMiddleware(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/decisionlog"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/decisionlog"
 )
 
 // key type for context

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/decisionlog"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/decisionlog"
 )
 
 // ChaosRequest represents a request to configure chaos

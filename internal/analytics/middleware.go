@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/tenant"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tenant"
 )
 
 // Custom ResponseWriter to capture status code

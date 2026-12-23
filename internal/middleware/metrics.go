@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	tenantpkg "github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/tenant"
+	tenantpkg "github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tenant"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )

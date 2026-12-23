@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/ratelimit"
-	"github.com/CSroseX/Multi-tenant-Distributed-API-Gateway/internal/tenant"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/ratelimit"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tenant"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 )
