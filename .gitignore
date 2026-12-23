@@ -26,3 +26,10 @@ curl
 
 # Logs
 *.log
+
+# Private project notes (never commit)
+CLAUDE.md
+
+# Local experiments and benchmark output
+/scratch/
+/local_benchmark_results.json
