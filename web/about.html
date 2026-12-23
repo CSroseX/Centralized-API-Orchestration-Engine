@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>API Gateway Architecture - Interactive Visualization</title>
 
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23000'/><path d='M4 16h24M19 7l9 9-9 9' stroke='%233b82f6' stroke-width='4' fill='none'/></svg>">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
 
 <style>
@@ -122,6 +123,9 @@ body {
 }
 
 .tab {
+  font-family: inherit;
+  font-size: 1rem;
+  text-align: left;
   background: #fff;
   color: #000;
   border: 3px solid #000;
@@ -256,6 +260,7 @@ body {
   padding: 0.25rem 0.75rem;
   border: 2px solid #000;
   box-shadow: 2px 2px 0 #000;
+  margin-right: 0.5rem;
   font-size: 0.75rem;
   font-weight: 600;
 }
@@ -320,6 +325,33 @@ body {
   font-weight: 700;
   color: #3b82f6;
 }
+:focus-visible {
+  outline: 3px solid #fbbf24;
+  outline-offset: 3px;
+}
+
+@media (max-width: 768px) {
+  .navbar { flex-wrap: wrap; gap: 0.75rem 1.5rem; padding: 0.75rem 1rem; position: static; }
+  .navbar-brand { font-size: 1.25rem; }
+  .navbar-credit { flex-wrap: wrap; gap: 0.6rem; }
+  .container { padding: 1rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+
+@media (max-width: 768px) {
+  .flow-diagram, .layer { padding: 1rem; }
+  .code-block { overflow-wrap: anywhere; }
+  /* One block per decision instead of four squeezed columns. */
+  .decision-table thead { display: none; }
+  .decision-table tr { display: block; border: 2px solid #000; border-bottom-width: 6px; }
+  .decision-table td { display: block; border: none; padding: 0.4rem 1rem; }
+  .decision-table td:first-child { font-weight: 700; background: #3b82f6; color: #fff; }
+  .decision-table td:nth-child(3)::before { content: "Instead of: "; font-weight: 600; }
+  .decision-table td:nth-child(4)::before { content: "Why: "; font-weight: 600; }
+}
 </style>
 </head>
 <body>
@@ -344,10 +376,10 @@ body {
 
 <div class="container">
         <div class="tabs">
-            <div class="tab active" onclick="showTab('overview')">System Overview</div>
-            <div class="tab" onclick="showTab('flow')">Request Flow</div>
-            <div class="tab" onclick="showTab('decisions')">Design Decisions</div>
-            <div class="tab" onclick="showTab('data')">Data Storage</div>
+            <button class="tab active" aria-pressed="true" onclick="showTab(this, 'overview')">System Overview</button>
+            <button class="tab" aria-pressed="false" onclick="showTab(this, 'flow')">Request Flow</button>
+            <button class="tab" aria-pressed="false" onclick="showTab(this, 'decisions')">Design Decisions</button>
+            <button class="tab" aria-pressed="false" onclick="showTab(this, 'data')">Data Storage</button>
         </div>
 
         <div id="overview" class="content active">
@@ -571,10 +603,12 @@ api_gateway_rate_limit_blocks_total
     </div>
 
 <script>
-function showTab(tabName) {
-  document.querySelectorAll('.tab').forEach(tab => tab.classList.remove('active'));
+function showTab(button, tabName) {
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.classList.toggle('active', tab === button);
+    tab.setAttribute('aria-pressed', tab === button);
+  });
   document.querySelectorAll('.content').forEach(content => content.classList.remove('active'));
-  event.target.classList.add('active');
   document.getElementById(tabName).classList.add('active');
 }
 </script>
