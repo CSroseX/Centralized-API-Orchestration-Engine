@@ -1,0 +1,92 @@
+// Package config reads and checks the gateway's settings.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/redis/go-redis/v9"
+)
+
+// Config holds all settings. See the README for what each variable does.
+type Config struct {
+	Port            string
+	Redis           *redis.Options
+	UserServiceURL  *url.URL
+	OrderServiceURL *url.URL
+	MetricsUsername string
+	MetricsPassword string // empty disables /metrics
+	AdminToken      string // empty disables the admin endpoints
+	DemoMode        bool   // let anonymous visitors start short chaos bursts
+}
+
+// Load reads settings through getenv, normally os.Getenv. It reports every
+// problem at once. Errors name the variable but never repeat its value,
+// because values can hold credentials.
+func Load(getenv func(string) string) (Config, error) {
+	l := loader{getenv: getenv}
+	cfg := Config{
+		Port:            l.str("PORT", "8080"),
+		Redis:           l.redis("REDIS_URL", "localhost:6379"),
+		UserServiceURL:  l.httpURL("USER_SERVICE_URL", "http://localhost:9001"),
+		OrderServiceURL: l.httpURL("ORDER_SERVICE_URL", "http://localhost:9002"),
+		MetricsUsername: l.str("METRICS_USERNAME", "grafana"),
+		MetricsPassword: getenv("METRICS_PASSWORD"),
+		AdminToken:      getenv("ADMIN_TOKEN"),
+		DemoMode:        l.boolean("DEMO_MODE"),
+	}
+	if port, err := strconv.Atoi(cfg.Port); err != nil || port < 1 || port > 65535 {
+		l.fail("PORT", "must be a number from 1 to 65535")
+	}
+	return cfg, errors.Join(l.errs...)
+}
+
+type loader struct {
+	getenv func(string) string
+	errs   []error
+}
+
+func (l *loader) fail(name, problem string) {
+	l.errs = append(l.errs, fmt.Errorf("%s %s", name, problem))
+}
+
+func (l *loader) str(name, fallback string) string {
+	if v := l.getenv(name); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func (l *loader) boolean(name string) bool {
+	v, err := strconv.ParseBool(l.str(name, "false"))
+	if err != nil {
+		l.fail(name, "must be true or false")
+	}
+	return v
+}
+
+func (l *loader) httpURL(name, fallback string) *url.URL {
+	u, err := url.Parse(l.str(name, fallback))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		l.fail(name, "must be a URL such as http://users.internal:9001")
+		return nil
+	}
+	return u
+}
+
+// redis accepts host:port, redis:// and rediss:// (TLS).
+func (l *loader) redis(name, fallback string) *redis.Options {
+	v := l.str(name, fallback)
+	if !strings.Contains(v, "://") {
+		v = "redis://" + v
+	}
+	options, err := redis.ParseURL(v)
+	if err != nil {
+		l.fail(name, "must be host:port, redis://... or rediss://...")
+		return nil
+	}
+	return options
+}

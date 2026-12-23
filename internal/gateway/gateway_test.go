@@ -5,12 +5,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/config"
 )
 
 const (
@@ -26,7 +29,7 @@ type testGateway struct {
 	redis *miniredis.Miniredis
 }
 
-func newTestGateway(t *testing.T, backend http.HandlerFunc, options ...func(*Config)) *testGateway {
+func newTestGateway(t *testing.T, backend http.HandlerFunc, options ...func(*config.Config)) *testGateway {
 	t.Helper()
 	if backend == nil {
 		backend = func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "backend ok") }
@@ -38,7 +41,8 @@ func newTestGateway(t *testing.T, backend http.HandlerFunc, options ...func(*Con
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { rdb.Close() })
 
-	cfg := Config{UserServiceURL: upstream.URL, OrderServiceURL: upstream.URL, AdminToken: "test-admin-token"}
+	backendURL, _ := url.Parse(upstream.URL)
+	cfg := config.Config{UserServiceURL: backendURL, OrderServiceURL: backendURL, AdminToken: "test-admin-token"}
 	for _, option := range options {
 		option(&cfg)
 	}
@@ -174,7 +178,7 @@ func TestChaosInputIsValidated(t *testing.T) {
 }
 
 func TestAdminEndpointsAreOffWithoutToken(t *testing.T) {
-	g := newTestGateway(t, nil, func(c *Config) { c.AdminToken = "" })
+	g := newTestGateway(t, nil, func(c *config.Config) { c.AdminToken = "" })
 	for _, auth := range []string{"Authorization: Bearer ", "Authorization: Bearer x", "X-None: 1"} {
 		res, body := g.get("/admin/metrics", auth)
 		wantStatus(t, res, body, 404)
@@ -182,7 +186,7 @@ func TestAdminEndpointsAreOffWithoutToken(t *testing.T) {
 }
 
 func TestPublicChaosIsCapped(t *testing.T) {
-	g := newTestGateway(t, nil, func(c *Config) { c.PublicChaos = true })
+	g := newTestGateway(t, nil, func(c *config.Config) { c.DemoMode = true })
 	for _, body := range []string{
 		`{"fail_backend":true,"duration_sec":21}`,
 		`{"slow_ms":3001,"duration_sec":5}`,

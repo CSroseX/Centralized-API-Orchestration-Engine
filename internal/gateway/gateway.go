@@ -9,6 +9,7 @@ import (
 
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/analytics"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/chaos"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/config"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/metrics"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/middleware"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/proxy"
@@ -18,27 +19,14 @@ import (
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/web"
 )
 
-// Config holds everything needed to build the gateway handler.
-type Config struct {
-	UserServiceURL  string
-	OrderServiceURL string
-	MetricsUsername string
-	MetricsPassword string
-	AdminToken      string // empty disables the admin endpoints
-	PublicChaos     bool   // let anonymous visitors start short chaos bursts
-}
-
 // New builds the complete gateway handler.
-func New(cfg Config, rdb *redis.Client) http.Handler {
+func New(cfg config.Config, rdb *redis.Client) http.Handler {
 	m := metrics.New()
 	mux := http.NewServeMux()
 
 	analyticsEngine := analytics.NewAnalytics(rdb)
 	faults := chaos.NewController()
 	rl := ratelimit.NewRateLimiter(rdb, 5, time.Minute)
-
-	userHandler, _ := proxy.ProxyHandler(cfg.UserServiceURL)
-	orderHandler, _ := proxy.ProxyHandler(cfg.OrderServiceURL)
 
 	// Outer to inner: tenant, analytics, chaos, rate limiter, backend.
 	secured := func(backend http.Handler) http.Handler {
@@ -62,14 +50,14 @@ func New(cfg Config, rdb *redis.Client) http.Handler {
 		mux.Handle(route+"/", handle(route, h))
 	}
 
-	handleTree("/users", secured(userHandler))
-	handleTree("/orders", secured(orderHandler))
+	handleTree("/users", secured(proxy.New(cfg.UserServiceURL)))
+	handleTree("/orders", secured(proxy.New(cfg.OrderServiceURL)))
 
 	admin := func(h http.HandlerFunc) http.Handler { return adminOnly(cfg.AdminToken, h) }
 	backendRoutes := []string{"/users", "/orders"}
 	startChaos := admin(faults.StartHandler(backendRoutes, false))
 	chaosStatus := admin(faults.StatusHandler)
-	if cfg.PublicChaos {
+	if cfg.DemoMode {
 		startChaos = publicOr(startChaos, faults.StartHandler(backendRoutes, true))
 		chaosStatus = http.HandlerFunc(faults.StatusHandler)
 	}
