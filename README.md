@@ -145,3 +145,7 @@ Tests need no other services. CI also checks formatting, `go vet`, known vulnera
 | `internal/` | One package per concern |
 | `web/` | Demo and about pages |
 | `deploy/` | Prometheus and Grafana configuration |
+
+## License
+
+[MIT](LICENSE)
