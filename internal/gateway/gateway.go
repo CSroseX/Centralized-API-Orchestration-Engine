@@ -37,13 +37,14 @@ func New(cfg config.Config, rdb *redis.Client) *Gateway {
 	mux := http.NewServeMux()
 
 	usage := analytics.New(rdb)
-	faults := chaos.NewController()
-	rl := ratelimit.NewRateLimiter(rdb, 5, time.Minute)
+	faults := chaos.NewController(m)
+	rl := ratelimit.NewRateLimiter(rdb, m, 5, time.Minute)
 
-	// Outer to inner: tenant, chaos, rate limiter, backend.
+	// Outer to inner: API key check, chaos, rate limiter, backend. Chaos runs
+	// before the limiter so that its stats count every accepted caller.
 	secured := func(target *url.URL) http.Handler {
 		backend := http.MaxBytesHandler(proxy.New(target, cfg.UpstreamTimeout), cfg.MaxBodyBytes)
-		return tenant.ResolutionMiddleware(
+		return tenant.Middleware(
 			faults.Middleware(
 				rl.Middleware(backend)))
 	}

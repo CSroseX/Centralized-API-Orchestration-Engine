@@ -3,6 +3,7 @@ package gateway
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -390,5 +391,37 @@ func TestHeadersSentToBackend(t *testing.T) {
 	}
 	if strings.Contains(got.Get("X-Forwarded-For"), "6.6.6.6") {
 		t.Errorf("client-sent X-Forwarded-For kept: %q", got.Get("X-Forwarded-For"))
+	}
+}
+
+func TestDropsAndRateLimitsAreCounted(t *testing.T) {
+	g := newTestGateway(t, nil)
+	g.do("POST", "/admin/chaos", `{"drop_percent":100,"duration_sec":5}`, adminAuth)
+	g.get("/users", keyA)
+	g.do("POST", "/admin/chaos/recover", "", adminAuth)
+	limited := false
+	for i := 0; i < 200 && !limited; i++ {
+		res, _ := g.get("/users", keyA)
+		limited = res.StatusCode == 429
+	}
+	_, body := g.get("/admin/metrics", adminAuth)
+	var m map[string]map[string]any
+	json.Unmarshal([]byte(body), &m)
+	if len(m["requests_dropped"]) == 0 || len(m["rate_limit_blocks"]) == 0 {
+		t.Errorf("dropped=%v rate limited=%v, want both recorded", m["requests_dropped"], m["rate_limit_blocks"])
+	}
+}
+
+func TestChaosRunsAfterAPIKeyCheck(t *testing.T) {
+	g := newTestGateway(t, nil)
+	g.do("POST", "/admin/chaos", `{"drop_percent":100,"duration_sec":5}`, adminAuth)
+	if res, _ := g.get("/users"); res.StatusCode != 401 {
+		t.Errorf("no key during chaos: got %d, want 401", res.StatusCode)
+	}
+	if res, _ := g.get("/users", "X-API-Key: wrong"); res.StatusCode != 401 {
+		t.Errorf("wrong key during chaos: got %d, want 401", res.StatusCode)
+	}
+	if res, _ := g.get("/users", keyA); res.StatusCode != 504 {
+		t.Errorf("valid key during chaos: got %d, want 504", res.StatusCode)
 	}
 }

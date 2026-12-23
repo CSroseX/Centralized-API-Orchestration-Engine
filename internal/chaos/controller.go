@@ -4,6 +4,8 @@ package chaos
 import (
 	"sync"
 	"time"
+
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/metrics"
 )
 
 // Config describes the faults to inject. The zero value injects nothing.
@@ -25,13 +27,15 @@ type Stats struct {
 
 // Controller holds the chaos state of one gateway process.
 type Controller struct {
+	metrics *metrics.Metrics
+
 	mu     sync.Mutex
 	config Config
 	stats  Stats
 }
 
 // NewController returns a controller with chaos off.
-func NewController() *Controller { return &Controller{} }
+func NewController(m *metrics.Metrics) *Controller { return &Controller{metrics: m} }
 
 // Active returns the current config, and false when chaos is off or expired.
 func (c *Controller) Active() (Config, bool) {

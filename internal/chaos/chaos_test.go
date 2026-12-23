@@ -1,11 +1,13 @@
 package chaos
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/metrics"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/reqinfo"
 )
 
@@ -36,7 +38,7 @@ func TestMiddleware(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := NewController()
+			c := NewController(metrics.New())
 			c.Set(tt.config)
 			got, elapsed := serve(c, "/users")
 			if got != tt.want || elapsed < tt.minDelay {
@@ -47,7 +49,7 @@ func TestMiddleware(t *testing.T) {
 }
 
 func TestChaosEndsByItselfAndByClear(t *testing.T) {
-	c := NewController()
+	c := NewController(metrics.New())
 	c.Set(Config{ErrorRate: 100, ExpiresAt: time.Now().Add(100 * time.Millisecond)})
 	if got, _ := serve(c, "/users"); got != 503 {
 		t.Fatalf("before expiry: got %d, want 503", got)
@@ -64,7 +66,7 @@ func TestChaosEndsByItselfAndByClear(t *testing.T) {
 }
 
 func TestPublicChaosWaitsForCooldown(t *testing.T) {
-	c := NewController()
+	c := NewController(metrics.New())
 	burst := Config{ErrorRate: 100, ExpiresAt: time.Now().Add(20 * time.Second)}
 	if wait := c.SetPublic(burst); wait != 0 {
 		t.Fatalf("first burst refused for %v", wait)
@@ -79,5 +81,19 @@ func TestPublicChaosWaitsForCooldown(t *testing.T) {
 	c.Set(Config{ErrorRate: 100, ExpiresAt: time.Now().Add(-PublicCooldown - time.Second)})
 	if wait := c.SetPublic(burst); wait != 0 {
 		t.Errorf("after cooldown: refused for %v", wait)
+	}
+}
+
+func TestDelayEndsWhenClientLeaves(t *testing.T) {
+	c := NewController(metrics.New())
+	c.Set(Config{Delay: 10 * time.Second, ExpiresAt: time.Now().Add(time.Minute)})
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	c.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("request continued after the client left")
+	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/users", nil).WithContext(ctx))
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("held for %v", elapsed)
 	}
 }

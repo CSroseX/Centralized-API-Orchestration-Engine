@@ -14,6 +14,7 @@ import (
 func (c *Controller) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c.count(func(s *Stats) { s.TotalRequests++ })
+		info := reqinfo.From(r.Context())
 		cfg, active := c.Active()
 		if !active || (cfg.Route != "" && cfg.Route != reqinfo.From(r.Context()).Route) {
 			next.ServeHTTP(w, r)
@@ -23,7 +24,12 @@ func (c *Controller) Middleware(next http.Handler) http.Handler {
 		if cfg.Delay > 0 {
 			c.count(func(s *Stats) { s.DelayedRequests++ })
 			decisionlog.LogDecision(r, decisionlog.DecisionChaos, "Injected delay", map[string]any{"delay_ms": cfg.Delay.Milliseconds()})
-			time.Sleep(cfg.Delay)
+			select {
+			case <-time.After(cfg.Delay):
+			case <-r.Context().Done():
+				w.WriteHeader(httpx.StatusClientClosedRequest)
+				return
+			}
 		}
 		if rand.IntN(100) < cfg.ErrorRate {
 			c.count(func(s *Stats) { s.FailedRequests++ })
@@ -33,6 +39,7 @@ func (c *Controller) Middleware(next http.Handler) http.Handler {
 		}
 		if rand.IntN(100) < cfg.DropRate {
 			c.count(func(s *Stats) { s.DroppedRequests++ })
+			c.metrics.Dropped(info.Route, info.TenantID)
 			decisionlog.LogDecision(r, decisionlog.DecisionChaos, "Dropped request", nil)
 			httpx.Error(w, http.StatusGatewayTimeout, "chaos_drop", "Request dropped by chaos testing.")
 			return

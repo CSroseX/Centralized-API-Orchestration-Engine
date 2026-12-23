@@ -15,10 +15,6 @@ import (
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/reqinfo"
 )
 
-// statusClientClosedRequest is nginx's code for "the client left first". The
-// client never sees it, but it keeps these out of the error metrics.
-const statusClientClosedRequest = 499
-
 // New returns a handler that forwards requests to target. The backend must
 // start answering within timeout; after that a response may stream freely.
 func New(target *url.URL, timeout time.Duration) http.Handler {
@@ -50,7 +46,7 @@ func handleError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &tooLarge):
 		httpx.Error(w, http.StatusRequestEntityTooLarge, "body_too_large", "The request body is too large.")
 	case errors.Is(err, context.Canceled):
-		w.WriteHeader(statusClientClosedRequest)
+		w.WriteHeader(httpx.StatusClientClosedRequest)
 	case errors.As(err, &netErr) && netErr.Timeout():
 		slog.Error("backend timeout", "error", err)
 		httpx.Error(w, http.StatusGatewayTimeout, "backend_timeout", "The backend took too long to answer.")

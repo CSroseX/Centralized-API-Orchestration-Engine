@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/metrics"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/ratelimit"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tenant"
 	"github.com/alicebob/miniredis/v2"
@@ -38,7 +39,7 @@ func TestRateLimiter(t *testing.T) {
 
 	limit := 3
 	refill := 2 * time.Second
-	rl := ratelimit.NewRateLimiter(rdb, limit, refill)
+	rl := ratelimit.NewRateLimiter(rdb, metrics.New(), limit, refill)
 
 	nextHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -154,7 +155,7 @@ func TestRateLimiterConcurrentRequests(t *testing.T) {
 	defer rdb.Close()
 
 	var allowed atomic.Int64
-	handler := ratelimit.NewRateLimiter(rdb, limit, time.Minute).Middleware(
+	handler := ratelimit.NewRateLimiter(rdb, metrics.New(), limit, time.Minute).Middleware(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			allowed.Add(1)
 		}))

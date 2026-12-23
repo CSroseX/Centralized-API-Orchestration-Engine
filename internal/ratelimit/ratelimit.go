@@ -7,6 +7,7 @@ import (
 
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/decisionlog"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/httpx"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/metrics"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tenant"
 	"github.com/redis/go-redis/v9"
 )
@@ -25,17 +26,19 @@ return 1
 `)
 
 type RateLimiter struct {
-	redis  *redis.Client
-	limit  int
-	refill time.Duration
+	redis   *redis.Client
+	metrics *metrics.Metrics
+	limit   int
+	refill  time.Duration
 }
 
 // constructor to make rate limiting configurable.
-func NewRateLimiter(redis *redis.Client, limit int, refill time.Duration) *RateLimiter {
+func NewRateLimiter(redis *redis.Client, m *metrics.Metrics, limit int, refill time.Duration) *RateLimiter {
 	return &RateLimiter{
-		redis:  redis,
-		limit:  limit,
-		refill: refill,
+		redis:   redis,
+		metrics: m,
+		limit:   limit,
+		refill:  refill,
 	}
 }
 
@@ -66,6 +69,7 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		if allowed == 0 {
+			rl.metrics.RateLimited(t.ID)
 			decisionlog.LogDecision(r, decisionlog.DecisionBlock, "Rate limit exceeded", map[string]any{
 				"limit": rl.limit,
 			})

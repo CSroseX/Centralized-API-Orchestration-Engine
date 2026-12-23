@@ -6,6 +6,10 @@ import (
 	"net/http"
 )
 
+// StatusClientClosedRequest is nginx's code for "the client left first". The
+// client never sees it, but it keeps these out of the error metrics.
+const StatusClientClosedRequest = 499
+
 // JSON writes v with the given status.
 func JSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")

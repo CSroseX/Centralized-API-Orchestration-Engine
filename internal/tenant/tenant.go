@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/decisionlog"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/httpx"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/reqinfo"
 )
 
@@ -47,24 +48,20 @@ func Exists(id string) bool {
 	return false
 }
 
-func Resolve(apiKey string) (*Tenant, bool) {
-	tenant, ok := tenants[apiKey]
-	return &tenant, ok
-}
-
+// Middleware rejects requests without a valid API key.
 func Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		apiKey := r.Header.Get("X-API-Key")
 		if apiKey == "" {
 			decisionlog.LogDecision(r, decisionlog.DecisionBlock, "Missing API Key", nil)
-			http.Error(w, "Missing API Key", http.StatusUnauthorized)
+			httpx.Error(w, http.StatusUnauthorized, "missing_api_key", "Send your API key in the X-API-Key header.")
 			return
 		}
 
 		tenant, ok := tenants[apiKey]
 		if !ok {
 			decisionlog.LogDecision(r, decisionlog.DecisionBlock, "Invalid API Key", nil)
-			http.Error(w, "Invalid API Key", http.StatusUnauthorized)
+			httpx.Error(w, http.StatusUnauthorized, "invalid_api_key", "This API key is not valid.")
 			return
 		}
 
@@ -73,20 +70,6 @@ func Middleware(next http.Handler) http.Handler {
 		r = r.WithContext(ctx)
 
 		decisionlog.LogDecision(r, decisionlog.DecisionAllow, "API Key valid", nil)
-
-		next.ServeHTTP(w, r)
-	})
-}
-
-func ResolutionMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		apiKey := r.Header.Get("X-API-Key")
-		if apiKey != "" {
-			if tenant, ok := Resolve(apiKey); ok {
-				ctx := WithContext(r.Context(), tenant)
-				r = r.WithContext(ctx)
-			}
-		}
 
 		next.ServeHTTP(w, r)
 	})
