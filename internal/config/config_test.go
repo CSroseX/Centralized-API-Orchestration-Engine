@@ -43,6 +43,8 @@ func TestBadSettingsAreAllReportedWithoutValues(t *testing.T) {
 		"ORDER_SERVICE_URL": "hidden:9002",
 		"DEMO_MODE":         "hidden",
 		"REDIS_TIMEOUT":     "hidden",
+		"UPSTREAM_TIMEOUT":  "hidden",
+		"MAX_BODY_BYTES":    "hidden",
 	}
 	_, err := load(env)
 	if err == nil {

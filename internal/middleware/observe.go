@@ -12,11 +12,11 @@ import (
 
 // Observe is the outermost layer. It creates the request info, writes the
 // access log and calls done once for every finished request.
-func Observe(next http.Handler, done func(info *reqinfo.Info, status int, duration time.Duration)) http.Handler {
+func Observe(next http.Handler, writeTimeout time.Duration, done func(info *reqinfo.Info, status int, duration time.Duration)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		info := &reqinfo.Info{Route: reqinfo.Unmatched}
-		rec := httpx.NewRecorder(w)
+		rec := httpx.NewRecorder(w, writeTimeout)
 
 		// Deferred, because the reverse proxy panics to abort a response when a
 		// backend fails half way. net/http handles that panic.
@@ -36,5 +36,6 @@ func Observe(next http.Handler, done func(info *reqinfo.Info, status int, durati
 		}()
 		next.ServeHTTP(rec, r.WithContext(reqinfo.NewContext(r.Context(), info)))
 		finished = true
+		rec.ExtendDeadline() // for what net/http still has to flush
 	})
 }

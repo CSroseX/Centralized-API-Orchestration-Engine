@@ -1,9 +1,14 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/redis/go-redis/v9"
 
@@ -13,20 +18,35 @@ import (
 )
 
 func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
-		log.Fatalf("invalid configuration:\n%v", err)
+		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	go startMockService(":9001", "/users", `{"service": "users", "status": "ok"}`)
 	go startMockService(":9002", "/orders", `{"service": "orders", "status": "ok"}`)
 
-	shutdown := observability.InitTracer("api-gateway")
-	defer shutdown()
+	defer observability.InitTracer("api-gateway")()
 
-	handler := gateway.New(cfg, redis.NewClient(cfg.Redis))
+	rdb := redis.NewClient(cfg.Redis)
+	defer rdb.Close()
+	gw := gateway.New(cfg, rdb)
+	defer gw.Close()
+
+	listener, err := net.Listen("tcp", ":"+cfg.Port)
+	if err != nil {
+		return err
+	}
 	log.Printf("API gateway listening on port %s", cfg.Port)
-	log.Fatal(http.ListenAndServe(":"+cfg.Port, handler))
+	return gateway.Serve(ctx, listener, gw)
 }
 
 func startMockService(addr, path, body string) {

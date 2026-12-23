@@ -19,9 +19,11 @@ type Config struct {
 	UserServiceURL  *url.URL
 	OrderServiceURL *url.URL
 	MetricsUsername string
-	MetricsPassword string // empty disables /metrics
-	AdminToken      string // empty disables the admin endpoints
-	DemoMode        bool   // let anonymous visitors start short chaos bursts
+	MetricsPassword string        // empty disables /metrics
+	AdminToken      string        // empty disables the admin endpoints
+	UpstreamTimeout time.Duration // how long a backend may take to start answering
+	MaxBodyBytes    int64
+	DemoMode        bool // let anonymous visitors start short chaos bursts
 }
 
 // Load reads settings through getenv, normally os.Getenv. It reports every
@@ -37,6 +39,8 @@ func Load(getenv func(string) string) (Config, error) {
 		MetricsUsername: l.str("METRICS_USERNAME", "grafana"),
 		MetricsPassword: getenv("METRICS_PASSWORD"),
 		AdminToken:      getenv("ADMIN_TOKEN"),
+		UpstreamTimeout: l.duration("UPSTREAM_TIMEOUT", 10*time.Second),
+		MaxBodyBytes:    int64(l.positiveInt("MAX_BODY_BYTES", 10<<20)),
 		DemoMode:        l.boolean("DEMO_MODE"),
 	}
 	if port, err := strconv.Atoi(cfg.Port); err != nil || port < 1 || port > 65535 {
@@ -76,6 +80,15 @@ func (l *loader) duration(name string, fallback time.Duration) time.Duration {
 		return fallback
 	}
 	return d
+}
+
+func (l *loader) positiveInt(name string, fallback int) int {
+	n, err := strconv.Atoi(l.str(name, strconv.Itoa(fallback)))
+	if err != nil || n < 1 {
+		l.fail(name, "must be a whole number above 0")
+		return fallback
+	}
+	return n
 }
 
 func (l *loader) httpURL(name, fallback string) *url.URL {

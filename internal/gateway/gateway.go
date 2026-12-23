@@ -4,6 +4,7 @@ package gateway
 import (
 	"log"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -40,7 +41,8 @@ func New(cfg config.Config, rdb *redis.Client) *Gateway {
 	rl := ratelimit.NewRateLimiter(rdb, 5, time.Minute)
 
 	// Outer to inner: tenant, chaos, rate limiter, backend.
-	secured := func(backend http.Handler) http.Handler {
+	secured := func(target *url.URL) http.Handler {
+		backend := http.MaxBytesHandler(proxy.New(target, cfg.UpstreamTimeout), cfg.MaxBodyBytes)
 		return tenant.ResolutionMiddleware(
 			faults.Middleware(
 				rl.Middleware(backend)))
@@ -60,8 +62,8 @@ func New(cfg config.Config, rdb *redis.Client) *Gateway {
 		mux.Handle(route+"/", handle(route, h))
 	}
 
-	handleTree("/users", secured(proxy.New(cfg.UserServiceURL)))
-	handleTree("/orders", secured(proxy.New(cfg.OrderServiceURL)))
+	handleTree("/users", secured(cfg.UserServiceURL))
+	handleTree("/orders", secured(cfg.OrderServiceURL))
 
 	admin := func(h http.HandlerFunc) http.Handler { return adminOnly(cfg.AdminToken, h) }
 	backendRoutes := []string{"/users", "/orders"}
@@ -85,7 +87,7 @@ func New(cfg config.Config, rdb *redis.Client) *Gateway {
 	}))
 	handle("/ready", readyHandler(rdb))
 
-	handler := middleware.Observe(middleware.Tracing(mux), func(info *reqinfo.Info, status int, duration time.Duration) {
+	handler := middleware.Observe(middleware.Tracing(mux), writeTimeout, func(info *reqinfo.Info, status int, duration time.Duration) {
 		if info.TenantID == "" {
 			m.Request(info.Route, "unknown", status, duration)
 			return
