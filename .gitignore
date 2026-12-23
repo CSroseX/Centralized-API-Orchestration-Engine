@@ -29,6 +29,7 @@ curl
 
 # Private project notes (never commit)
 CLAUDE.md
+/reports/
 
 # Local experiments and benchmark output
 /scratch/
