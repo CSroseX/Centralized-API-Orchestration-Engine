@@ -3,6 +3,8 @@ package analytics
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/httpx"
 )
 
 func Handler(a *Analytics) http.HandlerFunc {
@@ -13,7 +15,11 @@ func Handler(a *Analytics) http.HandlerFunc {
 			return
 		}
 
-		data, _ := a.FetchTenantAnalytics(tenantID)
+		data, err := a.FetchTenantAnalytics(tenantID)
+		if err != nil {
+			httpx.Error(w, http.StatusServiceUnavailable, "service_unavailable", "Analytics storage is not reachable.")
+			return
+		}
 		json.NewEncoder(w).Encode(data)
 	}
 }

@@ -5,10 +5,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
@@ -38,11 +38,20 @@ func newTestGateway(t *testing.T, backend http.HandlerFunc, options ...func(*con
 	t.Cleanup(upstream.Close)
 
 	mr := miniredis.RunT(t)
-	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	cfg, err := config.Load(func(name string) string {
+		return map[string]string{
+			"REDIS_URL":         mr.Addr(),
+			"USER_SERVICE_URL":  upstream.URL,
+			"ORDER_SERVICE_URL": upstream.URL,
+			"ADMIN_TOKEN":       "test-admin-token",
+		}[name]
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rdb := redis.NewClient(cfg.Redis)
 	t.Cleanup(func() { rdb.Close() })
 
-	backendURL, _ := url.Parse(upstream.URL)
-	cfg := config.Config{UserServiceURL: backendURL, OrderServiceURL: backendURL, AdminToken: "test-admin-token"}
 	for _, option := range options {
 		option(&cfg)
 	}
@@ -213,4 +222,23 @@ func TestPublicChaosIsCapped(t *testing.T) {
 	// An admin can override a running burst.
 	res, body = g.do("POST", "/admin/chaos", burst, adminAuth)
 	wantStatus(t, res, body, 200)
+}
+
+func TestRedisDownReturnsFast503(t *testing.T) {
+	g := newTestGateway(t, nil)
+	g.redis.Close()
+	start := time.Now()
+	res, body := g.get("/users", keyA)
+	if res.StatusCode != 503 || time.Since(start) > 2*time.Second {
+		t.Errorf("got %d %q after %v, want 503 within 2s", res.StatusCode, body, time.Since(start))
+	}
+	if res, _ := g.get("/ready"); res.StatusCode != 503 {
+		t.Errorf("/ready: got %d, want 503", res.StatusCode)
+	}
+	if res, _ := g.get("/health"); res.StatusCode != 200 {
+		t.Errorf("/health: got %d, want 200", res.StatusCode)
+	}
+	if res, _ := g.get("/admin/analytics?tenant=tenantA", adminAuth); res.StatusCode != 503 {
+		t.Errorf("/admin/analytics: got %d, want 503", res.StatusCode)
+	}
 }

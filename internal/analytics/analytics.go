@@ -43,7 +43,10 @@ func (a *Analytics) FetchTenantAnalytics(tenantID string) (map[string]map[string
 	result := make(map[string]map[string]int)
 
 	pattern := "analytics:req:" + tenantID + ":*"
-	keys, _ := a.redis.Keys(ctx, pattern).Result()
+	keys, err := a.redis.Keys(ctx, pattern).Result()
+	if err != nil {
+		return nil, err
+	}
 
 	for _, k := range keys {
 		parts := len("analytics:req:" + tenantID + ":")

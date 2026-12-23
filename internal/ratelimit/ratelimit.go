@@ -1,10 +1,12 @@
 package ratelimit
 
 import (
+	"context"
 	"net/http"
 	"time"
 
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/decisionlog"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/httpx"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/tenant"
 	"github.com/redis/go-redis/v9"
 )
@@ -53,8 +55,17 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 			refillSec = 1
 		}
 
-		allowed, err := rateLimitScript.Run(r.Context(), rl.redis, []string{key}, refillSec, rl.limit).Int64()
-		if err != nil || allowed == 0 {
+		// One deadline for the whole check, including connecting and retrying.
+		ctx, cancel := context.WithTimeout(r.Context(), rl.redis.Options().ReadTimeout)
+		defer cancel()
+		allowed, err := rateLimitScript.Run(ctx, rl.redis, []string{key}, refillSec, rl.limit).Int64()
+		if err != nil {
+			decisionlog.LogDecision(r, decisionlog.DecisionBlock, "Rate limiter unavailable", map[string]any{"error": err.Error()})
+			w.Header().Set("Retry-After", "5")
+			httpx.Error(w, http.StatusServiceUnavailable, "service_unavailable", "The gateway cannot check rate limits right now. Try again shortly.")
+			return
+		}
+		if allowed == 0 {
 			decisionlog.LogDecision(r, decisionlog.DecisionBlock, "Rate limit exceeded", map[string]any{
 				"tenant": t.ID,
 				"limit":  rl.limit,

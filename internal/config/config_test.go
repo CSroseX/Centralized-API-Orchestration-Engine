@@ -42,6 +42,7 @@ func TestBadSettingsAreAllReportedWithoutValues(t *testing.T) {
 		"USER_SERVICE_URL":  "http://bad hidden",
 		"ORDER_SERVICE_URL": "hidden:9002",
 		"DEMO_MODE":         "hidden",
+		"REDIS_TIMEOUT":     "hidden",
 	}
 	_, err := load(env)
 	if err == nil {

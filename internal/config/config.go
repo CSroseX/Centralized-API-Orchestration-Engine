@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -68,6 +69,15 @@ func (l *loader) boolean(name string) bool {
 	return v
 }
 
+func (l *loader) duration(name string, fallback time.Duration) time.Duration {
+	d, err := time.ParseDuration(l.str(name, fallback.String()))
+	if err != nil || d <= 0 {
+		l.fail(name, "must be a positive duration such as 500ms or 2s")
+		return fallback
+	}
+	return d
+}
+
 func (l *loader) httpURL(name, fallback string) *url.URL {
 	u, err := url.Parse(l.str(name, fallback))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -79,6 +89,7 @@ func (l *loader) httpURL(name, fallback string) *url.URL {
 
 // redis accepts host:port, redis:// and rediss:// (TLS).
 func (l *loader) redis(name, fallback string) *redis.Options {
+	timeout := l.duration("REDIS_TIMEOUT", time.Second)
 	v := l.str(name, fallback)
 	if !strings.Contains(v, "://") {
 		v = "redis://" + v
@@ -88,5 +99,14 @@ func (l *loader) redis(name, fallback string) *redis.Options {
 		l.fail(name, "must be host:port, redis://... or rediss://...")
 		return nil
 	}
+	// Every request waits for Redis, so give up quickly when it is down. The
+	// client's defaults retry for more than 8 seconds.
+	options.DialTimeout = timeout
+	options.ReadTimeout = timeout
+	options.WriteTimeout = timeout
+	options.PoolTimeout = timeout
+	options.ContextTimeoutEnabled = true
+	options.DialerRetries = 1
+	options.MaxRetries = 1
 	return options
 }

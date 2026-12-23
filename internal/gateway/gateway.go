@@ -2,6 +2,7 @@
 package gateway
 
 import (
+	"log"
 	"net/http"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/analytics"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/chaos"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/config"
+	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/httpx"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/metrics"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/middleware"
 	"github.com/CSroseX/Centralized-API-Orchestration-Engine/internal/proxy"
@@ -73,9 +75,23 @@ func New(cfg config.Config, rdb *redis.Client) http.Handler {
 	handle("/health", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
 	}))
+	handle("/ready", readyHandler(rdb))
 
 	return middleware.Logging(
 		tenant.ResolutionMiddleware(
 			middleware.Metrics(m,
 				middleware.Tracing(mux))))
+}
+
+// readyHandler reports whether the gateway can serve traffic. /health only
+// says that the process is up, so a Redis outage does not cause restarts.
+func readyHandler(rdb *redis.Client) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := rdb.Ping(r.Context()).Err(); err != nil {
+			log.Printf("not ready: redis: %v", err)
+			httpx.Error(w, http.StatusServiceUnavailable, "not_ready", "Redis is not reachable.")
+			return
+		}
+		httpx.JSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	})
 }
